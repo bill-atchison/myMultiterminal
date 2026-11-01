@@ -285,9 +285,10 @@ function resolveProjectScope() {
 
     const normalize = (p) => (p || "").replace(/[\\/]+$/, "").toLowerCase();
     const target = normalize(claudeDir);
-    // A terminal sitting inside a task worktree (<repo>/.claude/worktrees/<id>) belongs to the
-    // repo-root project — strip the worktree suffix and match on the root as well.
-    const rootTarget = target.replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, "");
+    // A terminal sitting inside a task worktree (<repo>/.claude/worktrees/<id>, or the opt-in
+    // <repo>/.worktrees/<id>) belongs to the repo-root project — strip the worktree suffix and
+    // match on the root as well.
+    const rootTarget = target.replace(/[\\/](?:\.claude[\\/]worktrees|\.worktrees)[\\/].*$/, "");
 
     try {
       const result = await apiCall("/api/projects");
