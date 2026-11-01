@@ -106,7 +106,7 @@
           <li>Each task's commits land on a dedicated <code>task/&lt;id&gt;</code> branch, keeping trunk clean until the task is done.</li>
           <li>A helper joining a task gets its <em>own</em> branch and worktree, so helper work integrates deliberately rather than racing the assignee's tree.</li>
         </ul>
-        <p>Worktrees live <strong>inside</strong> the project at <code>.claude/worktrees/</code> (gitignored). Keeping them under the main checkout matters for Claude Code's permission scope, harness cwd pinning, and the <code>EnterWorktree</code> enter-existing form (see below).</p>
+        <p>Worktrees live <strong>inside</strong> the project at <code>.claude/worktrees/</code> (gitignored). Keeping them under the main checkout matters for Claude Code's permission scope and the <code>EnterWorktree</code> enter-existing form (see below). <strong>Settings &gt; Git &gt; Create task worktrees in .worktrees\</strong> puts new ones at <code>&lt;repo&gt;/.worktrees/</code> instead; MultiTerminal adds <code>/.worktrees/</code> to the repo's <code>.git/info/exclude</code> when git does not already ignore it. Existing worktrees stay where they are, and both locations are recognised.</p>
 
         <h2 id="gate">Turning it on (WORKTREE_MODE)</h2>
         <p>Worktree isolation is <strong>opt-in</strong>, gated by an environment variable. With it unset, MultiTerminal behaves exactly as before — everyone works directly in the main checkout.</p>
@@ -177,8 +177,8 @@ MULTITERMINAL_WORKTREE_MODE=on</code></pre>
         </div>
 
         <h2 id="cwd">Where your shell ends up</h2>
-        <p>On Claude Code 2.1.157 and later, MultiTerminal uses the <code>EnterWorktree</code> / <code>ExitWorktree</code> harness operations to move a session's working directory into and out of a task worktree cleanly (rather than a raw <code>cd</code>, which the cwd-pinned harness does not honor). The session-start auto-cd flow enters the active task's worktree so a resumed shell lands in the right checkout.</p>
-        <p>This is also why worktrees must live under <code>.claude/worktrees/</code>: the <code>EnterWorktree(path=...)</code> enter-existing form requires the target be a worktree under that directory for cwd-pinned-at-launch agents (MT terminals).</p>
+        <p>On Claude Code 2.1.157 and later, MultiTerminal uses the <code>EnterWorktree</code> / <code>ExitWorktree</code> harness operations to move a session's working directory into and out of a task worktree cleanly (rather than a raw <code>cd</code>, which leaves the process working directory at the launch folder). The session-start auto-cd flow enters the active task's worktree so a resumed shell lands in the right checkout.</p>
+        <p>This is also why worktrees live under <code>.claude/worktrees/</code> by default: Claude Code treats only that folder as its managed worktree location. MT launches terminals from the repo root, so they are not cwd-pinned the way a subagent with a cwd override is, and a first <code>EnterWorktree(path=...)</code> from there accepts any path listed by <code>git worktree list</code>. A path elsewhere, such as <code>.worktrees/</code>, costs two things: Claude Code asks the user for permission on every entry (bypass mode does not skip it), and an agent already inside a worktree cannot switch straight to it, so it must <code>ExitWorktree(action="keep")</code> first and then enter. <code>ExitWorktree</code> and the prune on task completion work the same in both locations.</p>
 
         <h2 id="hud">HUD git panel rebind</h2>
         <p>The HUD git panel always shows the repository state of the <em>active</em> task's worktree, and rebinds itself when the active task changes. Three events drive this:</p>

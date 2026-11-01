@@ -79,6 +79,7 @@ namespace MultiTerminal.Tests
         [InlineData(@"C:\proj\.claude\worktrees\7d20e94c", "worktree 7d20e94c")]
         [InlineData(@"C:\proj\.claude\worktrees\7d20e94c\sub", "worktree 7d20e94c")]
         [InlineData("C:/proj/.claude/worktrees/abc", "worktree abc")]
+        [InlineData(@"C:\proj\.worktrees\7d20e94c\sub", "worktree 7d20e94c")]
         [InlineData(null, "—")]
         [InlineData("  ", "—")]
         public void Where_names_the_project_folder_or_the_worktree(string cwd, string expected)

@@ -21,16 +21,23 @@ namespace MultiTerminal.Services
     /// forked from the current HEAD of <c>repoRoot</c> at create time. The
     /// <c>.claude/worktrees/</c> dir is a descendant of the repo root (gitignored)
     /// so that (a) every worktree is a descendant of the main checkout — important
-    /// for Claude Code's permission scope, harness cwd pinning, AND the
-    /// <c>EnterWorktree(path=...)</c> enter-existing form, which requires the target
-    /// be a worktree under <c>.claude/worktrees/</c> for cwd-pinned-at-launch agents
-    /// (task 0134ec2f) — and (b) all per-task scratch space is contained inside the
-    /// project folder rather than floating in the parent dir.</para>
+    /// for Claude Code's permission scope AND the <c>EnterWorktree(path=...)</c>
+    /// enter-existing form, which auto-allows only targets under
+    /// <c>.claude/worktrees/</c>: any other path prompts the user, and switching
+    /// from one worktree to another is refused outside it (task 0134ec2f, re-verified
+    /// in task 08a01845) — and (b) all per-task scratch space is contained inside the
+    /// project folder rather than floating in the parent dir. The WorktreeFolder
+    /// setting (DotWorktrees) opts into <c>{repoRoot}/.worktrees/</c> instead,
+    /// accepting those Claude Code costs.</para>
     /// </summary>
     public class WorktreeManager
     {
         private readonly TaskDatabase _db;
         private readonly WorktreeActivityCallback _activitySink;
+        private readonly Func<bool> _useDotWorktrees;
+
+        // Two activations in the same repo may both append to .git/info/exclude.
+        private static readonly System.Threading.SemaphoreSlim ExcludeLock = new System.Threading.SemaphoreSlim(1, 1);
 
         /// <summary>
         /// Activity-log callback signature: <c>(action, content, relatedId)</c>.
@@ -50,10 +57,14 @@ namespace MultiTerminal.Services
         /// <param name="activitySink">Optional sink for surfacing notable
         /// worktree events to the activity feed (e.g. a partial-prune strand,
         /// task 248cc2ce). Pass null to suppress (headless / test contexts).</param>
-        public WorktreeManager(TaskDatabase db, WorktreeActivityCallback activitySink = null)
+        /// <param name="useDotWorktrees">Read at each creation: true puts new worktrees under
+        /// <c>{repoRoot}/.worktrees</c> (the WorktreeFolder setting). Null means
+        /// <c>.claude/worktrees</c>, so tests never depend on the developer's settings.</param>
+        public WorktreeManager(TaskDatabase db, WorktreeActivityCallback activitySink = null, Func<bool> useDotWorktrees = null)
         {
             _db = db ?? throw new ArgumentNullException(nameof(db));
             _activitySink = activitySink;
+            _useDotWorktrees = useDotWorktrees ?? (() => false);
         }
 
         /// <summary>
@@ -135,13 +146,14 @@ namespace MultiTerminal.Services
             string mainRoot = await ResolveMainCheckoutRootAsync(repoRoot).ConfigureAwait(false);
             string trimmed = mainRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-            // Worktrees live under .claude/worktrees/ (was <repoRoot>/worktrees/).
-            // Required by Claude Code's EnterWorktree(path=...) enter-existing form:
-            // for cwd-pinned-at-launch agents (= MT terminals) the target MUST be a
-            // worktree under .claude/worktrees/ of the same repo. Still a descendant
-            // of the main checkout, so the permission-scope invariant is preserved.
-            // (Task 0134ec2f.)
-            string worktreesParent = Path.Combine(trimmed, ".claude", "worktrees");
+            // Worktrees live under .claude/worktrees/ (was <repoRoot>/worktrees/) because
+            // Claude Code's EnterWorktree(path=...) auto-allows only that location; a
+            // .worktrees target prompts the user on entry and cannot be switched to from
+            // inside another worktree (task 0134ec2f; re-verified live in task 08a01845).
+            // .worktrees is the Owner's opt-in. Both are descendants of the main
+            // checkout, so the permission-scope invariant is preserved.
+            bool dotWorktrees = _useDotWorktrees();
+            string worktreesParent = WorktreeLayout.ParentFor(trimmed, dotWorktrees);
             string canonicalBranch = WorktreeNaming.CanonicalBranch(taskId);
             string worktreePath = Path.Combine(
                 worktreesParent, WorktreeNaming.DirNameFor(taskId, ownerAgent, isAssignee));
@@ -152,6 +164,11 @@ namespace MultiTerminal.Services
                 Directory.CreateDirectory(worktreesParent);
             }
 #pragma warning restore CA3003
+
+            // .claude/worktrees is ignored by the repos MT manages today; .worktrees may not
+            // be, and an unignored worktree shows up as untracked in the main checkout.
+            if (dotWorktrees)
+                await EnsureDotWorktreesIgnoredAsync(mainRoot).ConfigureAwait(false);
 
             if (isAssignee)
             {
@@ -282,17 +299,19 @@ namespace MultiTerminal.Services
 
             // Defensive: --git-common-dir already guarantees the main root, but if a
             // future change ever regressed this we fail loud rather than nest. A real
-            // main checkout is never itself under a .claude/worktrees/ path segment.
-            // (This can theoretically false-positive on a repo absurdly checked out at a
-            // path literally containing .claude/worktrees/<name>; acceptable, since the
+            // main checkout is never itself under a .claude/worktrees/ or .worktrees/
+            // path segment. (This can theoretically false-positive on a repo absurdly
+            // checked out at a path literally containing one; acceptable, since the
             // guard is pure belt-and-suspenders behind the --git-common-dir resolution.)
             string sep = Path.DirectorySeparatorChar.ToString();
-            string needle = sep + ".claude" + sep + "worktrees" + sep;
             string probe = mainRoot.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar) + sep;
-            if (probe.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0)
+            foreach (string parent in WorktreeLayout.RepoRelativeParents)
             {
-                throw new InvalidOperationException(
-                    $"Resolved main checkout root '{mainRoot}' is itself under a .claude/worktrees/ path; refusing to create a nested worktree (task 25020dfa).");
+                if (probe.IndexOf(sep + parent + sep, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Resolved main checkout root '{mainRoot}' is itself under a {parent} path; refusing to create a nested worktree (task 25020dfa).");
+                }
             }
 
             return mainRoot;
@@ -622,6 +641,52 @@ namespace MultiTerminal.Services
             {
                 System.Diagnostics.Debug.WriteLine($"[WorktreeManager] GetDirtyRepoRelativePathsAsync('{repoRoot}') failed: {ex.Message}");
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// Adds <c>/.worktrees/</c> to the repo's <c>info/exclude</c> unless git already
+        /// ignores it (a .gitignore rule, a global excludes file, or an earlier run).
+        /// info/exclude rather than .gitignore so MT never dirties a tracked file. A failure
+        /// is reported, not thrown: an untracked folder in <c>git status</c> is not worth
+        /// refusing the task's worktree over.
+        /// </summary>
+        private async Task EnsureDotWorktreesIgnoredAsync(string mainRoot)
+        {
+            await ExcludeLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                // Exit 0 = ignored, 1 = not ignored; anything else is a git error, and
+                // writing on a guess could duplicate a rule git simply failed to read.
+                var (ignoredExit, _, ignoredErr) = await GitExec.RunAsync(
+                    mainRoot, "check-ignore", "-q", WorktreeLayout.DotWorktreesFolder + "/x").ConfigureAwait(false);
+                if (ignoredExit == 0) return;
+                if (ignoredExit != 1)
+                    throw new InvalidOperationException($"git check-ignore exited {ignoredExit}: {ignoredErr.Trim()}");
+
+                var (pathExit, pathOut, pathErr) = await GitExec.RunAsync(
+                    mainRoot, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").ConfigureAwait(false);
+                if (pathExit != 0 || string.IsNullOrWhiteSpace(pathOut))
+                    throw new InvalidOperationException($"git rev-parse --git-path info/exclude exited {pathExit}: {pathErr.Trim()}");
+
+                // CA3003: the path is git's own answer for this repo's admin dir, not user input.
+#pragma warning disable CA3003
+                string excludePath = Path.GetFullPath(pathOut.Trim());
+                Directory.CreateDirectory(Path.GetDirectoryName(excludePath));
+                string existing = File.Exists(excludePath) ? File.ReadAllText(excludePath) : "";
+                string prefix = existing.Length > 0 && !existing.EndsWith("\n", StringComparison.Ordinal) ? Environment.NewLine : "";
+                File.AppendAllText(excludePath, prefix + "/" + WorktreeLayout.DotWorktreesFolder + "/" + Environment.NewLine);
+#pragma warning restore CA3003
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[WorktreeManager] could not add .worktrees to info/exclude in '{mainRoot}': {ex.Message}");
+                _activitySink?.Invoke("worktree_exclude_failed",
+                    $"Could not add /.worktrees/ to .git/info/exclude in {mainRoot}, so task worktrees may show as untracked: {ex.Message}", null);
+            }
+            finally
+            {
+                ExcludeLock.Release();
             }
         }
 

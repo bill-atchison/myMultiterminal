@@ -118,6 +118,88 @@ namespace MultiTerminal.Tests
             Assert.Null(WorktreeLayout.DeriveRepoRootFromParent(parent));
         }
 
+        // ---- opt-in .worktrees layout (task 08a01845) ----
+
+        [Fact]
+        public void DotWorktreesLayout_ResolvesRepoRoot()
+        {
+            string repo = MakeGitRepoRoot("repo");
+            string parent = Path.Combine(repo, ".worktrees");
+            Directory.CreateDirectory(parent);
+
+            Assert.Equal(repo, WorktreeLayout.DeriveRepoRootFromParent(parent));
+        }
+
+        [Fact]
+        public void DotWorktreesDir_ParentNotARepo_ReturnsNull()
+        {
+            string parent = Path.Combine(_baseDir, "notarepo", ".worktrees");
+            Directory.CreateDirectory(parent);
+
+            Assert.Null(WorktreeLayout.DeriveRepoRootFromParent(parent));
+        }
+
+        [Fact]
+        public void DotWorktreesPath_MapsToRepoRoot_WithSuffix()
+        {
+            string repo = MakeGitRepoRoot("repo");
+            string sub = Path.Combine(repo, ".worktrees", "abcd1234", "Sub");
+
+            Assert.True(WorktreeLayout.LooksLikeWorktreePath(sub));
+            Assert.True(WorktreeLayout.TryMapWorktreePath(sub, out var root, out var mapped));
+            Assert.Equal(repo, root);
+            Assert.Equal(Path.Combine(repo, "Sub"), mapped);
+        }
+
+        /// <summary>
+        /// Recognition stays gated on the 8-hex id: a user folder under .worktrees is not a
+        /// task worktree, so nothing maps it, resumes from it or lets the janitor touch it.
+        /// </summary>
+        [Fact]
+        public void DotWorktrees_NonHexName_NotAWorktree()
+        {
+            string repo = MakeGitRepoRoot("repo");
+            string notes = Path.Combine(repo, ".worktrees", "my-notes");
+
+            Assert.False(WorktreeLayout.LooksLikeWorktreePath(notes));
+            Assert.False(WorktreeLayout.TryMapWorktreePath(notes, out _, out _));
+            Assert.False(WorktreeLayout.LooksLikeWorktreePath(Path.Combine(repo, ".worktrees", "zzzz1234")));
+        }
+
+        [Fact]
+        public void ParentFor_FollowsTheSetting()
+        {
+            string repo = Path.Combine(_baseDir, "repo");
+
+            Assert.Equal(Path.Combine(repo, ".claude", "worktrees"), WorktreeLayout.ParentFor(repo, dotWorktrees: false));
+            Assert.Equal(Path.Combine(repo, ".worktrees"), WorktreeLayout.ParentFor(repo + Path.DirectorySeparatorChar, dotWorktrees: true));
+        }
+
+        [Fact]
+        public void CodeGraph_ExcludesBothWorktreeParents()
+        {
+            Assert.True(CSharpCodeGraphIndexer.IsExcludedPath(@"C:\repo\.claude\worktrees\abcd1234\A.cs"));
+            Assert.True(CSharpCodeGraphIndexer.IsExcludedPath(@"C:\repo\.worktrees\abcd1234\A.cs"));
+            Assert.False(CSharpCodeGraphIndexer.IsExcludedPath(@"C:\repo\Services\A.cs"));
+        }
+
+        /// <summary>The janitor's stranded scan reaches a .worktrees parent through the same derivation.</summary>
+        [Fact]
+        public async System.Threading.Tasks.Task ScanStranded_DotWorktreesLayout_FindsEmptyUnregisteredHusk()
+        {
+            string repo = MakeGitRepoRoot("dotrepo");
+            InitGit(repo);
+            string parent = Path.Combine(repo, ".worktrees");
+            string husk = Path.Combine(parent, "deadbeef");
+            Directory.CreateDirectory(husk);
+            SeedWorktreeRow("feed0005", Path.Combine(parent, "feed0005"));
+
+            var scan = await NewJanitor().ScanStrandedDirsAsync();
+
+            Assert.True(scan.Complete);
+            Assert.Equal(husk, Assert.Single(scan.Dirs));
+        }
+
         // ---- half 2: dropped-parent accounting + the scan actually looking ----
 
         /// <summary>

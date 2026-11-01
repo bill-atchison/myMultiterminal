@@ -240,6 +240,13 @@ namespace MultiTerminal.Services
         public const string WorktreeModeOn = "on";
         public const string WorktreeModeOff = "off";
 
+        // Where NEW task worktrees are created (task 08a01845). Opt-in only: Claude Code treats
+        // only <repo>\.claude\worktrees as its managed location, so entering a .worktrees path
+        // prompts the user, and switching from one worktree to another needs ExitWorktree first.
+        private const string WorktreeFolderKey = "WorktreeFolder";
+        public const string WorktreeFolderClaudeWorktrees = "ClaudeWorktrees";
+        public const string WorktreeFolderDotWorktrees = "DotWorktrees";
+
         /// <summary>
         /// The Notes rail's width (clamped), whether it is collapsed, and which category groups are folded
         /// (task 9a4a9d5e). A missing or unreadable value falls back to the default rather than failing.
@@ -303,6 +310,23 @@ namespace MultiTerminal.Services
                 : WorktreeModeOff;
             Set(WorktreeModeKey, normalized);
         }
+
+        /// <summary>
+        /// Returns <see cref="WorktreeFolderDotWorktrees"/> only when that exact value is stored;
+        /// anything else (unset, hand-edited) is <see cref="WorktreeFolderClaudeWorktrees"/>.
+        /// Read at each worktree creation, so a change applies to the next activated task.
+        /// </summary>
+        public string GetWorktreeFolder()
+            => string.Equals(Get(WorktreeFolderKey)?.Trim(), WorktreeFolderDotWorktrees, StringComparison.OrdinalIgnoreCase)
+                ? WorktreeFolderDotWorktrees
+                : WorktreeFolderClaudeWorktrees;
+
+        /// <summary>Sets the worktree folder; anything but DotWorktrees stores ClaudeWorktrees.</summary>
+        public void SetWorktreeFolder(string folder)
+            => Set(WorktreeFolderKey,
+                string.Equals(folder?.Trim(), WorktreeFolderDotWorktrees, StringComparison.OrdinalIgnoreCase)
+                    ? WorktreeFolderDotWorktrees
+                    : WorktreeFolderClaudeWorktrees);
 
         // ── Exit confirmation (GitHub #19) ─────────────────────────────────────────
         private const string ConfirmExitKey = "ConfirmExit";

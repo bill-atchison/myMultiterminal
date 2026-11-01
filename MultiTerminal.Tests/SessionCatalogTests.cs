@@ -165,6 +165,20 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public void DotWorktrees_folder_session_is_listed_with_its_worktree_id()
+        {
+            // Task 08a01845: the opt-in <root>\.worktrees\<id> layout lists and maps like .claude\worktrees.
+            var dotDir = Directory.CreateDirectory(Path.Combine(_projectRoot, ".worktrees", "beef1234")).FullName;
+            var dotFolder = Directory.CreateDirectory(Path.Combine(_projectsRoot, SessionCatalog.EncodeProjectPath(dotDir))).FullName;
+            var id = Write(dotFolder, Now.AddHours(-1), User("start", _projectRoot), Assistant("in the worktree", dotDir));
+
+            var entry = Assert.Single(List());
+            Assert.Equal(id, entry.SessionId);
+            Assert.Equal(dotDir, entry.Cwd);
+            Assert.Equal("beef1234", entry.WorktreeId);
+        }
+
+        [Fact]
         public void Session_that_only_cd_ed_into_a_worktree_resumes_from_the_folder_it_is_stored_under()
         {
             // Real shape (PM transcript 99fede3b): stored in the ROOT folder, last cwd is a subdir of a
@@ -404,6 +418,8 @@ namespace MultiTerminal.Tests
         [InlineData(@"C:/proj", @"C:\proj")]
         [InlineData(@"C:\proj\.claude\worktrees\abcd1234", @"C:\proj\.claude\worktrees\abcd1234")]
         [InlineData(@"C:\proj\.claude\worktrees\abcd1234\Docking", @"C:\proj\.claude\worktrees\abcd1234\Docking")]
+        [InlineData(@"C:\proj\.worktrees\abcd1234", @"C:\proj\.worktrees\abcd1234")]
+        [InlineData(@"C:\proj\.worktrees\abcd1234\Docking", @"C:\proj\.worktrees\abcd1234\Docking")]
         // rejected: UNC, device paths, relative, drive-relative, ADS
         [InlineData(@"\\evilhost\share", null)]
         [InlineData(@"\\evilhost\share\proj", null)]
@@ -428,6 +444,9 @@ namespace MultiTerminal.Tests
         [InlineData(@"C:\proj\.claude\worktrees", null)]
         [InlineData(@"C:\proj\.claude\worktrees\", null)]
         [InlineData(@"C:\proj\.claude\worktreesX\abcd1234", null)]
+        [InlineData(@"C:\proj\.worktrees", null)]
+        [InlineData(@"C:\proj2\.worktrees\abcd1234", null)]
+        [InlineData(@"C:\proj\.worktrees\..\..\other", null)]
         // rejected: '..' climbing out after canonicalisation
         [InlineData(@"C:\proj\.claude\worktrees\abcd1234\..\..\..\..\other", null)]
         [InlineData(@"C:\proj\.claude\worktrees\..", null)]

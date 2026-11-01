@@ -418,13 +418,16 @@ namespace MultiTerminal.Services
         /// is the folder itself). Paths are canonical (<see cref="ClaudeProfileResolver.Canonicalize"/>):
         /// forward slashes, a trailing separator and <c>..</c> are normalised, and levels are whole
         /// path segments, so <c>H:\Proj</c> is never a level of <c>H:\Proj2\x</c>.
-        /// <para>Worktrees. A worktree belongs to the project at its repo. Three layouts exist
+        /// <para>Worktrees. A worktree belongs to the project at its repo. Four layouts exist
         /// (<see cref="WorktreeLayout"/>):</para>
         /// <list type="bullet">
         ///   <item><c>&lt;repo&gt;\.claude\worktrees\&lt;name&gt;</c> (current). The repo is an ancestor,
         ///   so the walk reaches it for ANY worktree name. When the repo has a <c>.git</c>, a folder
         ///   under the worktree is also looked up at the same folder in the main checkout, for any
         ///   name.</item>
+        ///   <item><c>&lt;repo&gt;\.worktrees\&lt;id&gt;</c> (opt-in, task 08a01845). The repo is an ancestor;
+        ///   the same-folder-in-the-main-checkout levels are added only for an 8-hex task id, because
+        ///   only MT creates worktrees there.</item>
         ///   <item><c>&lt;repo&gt;\worktrees\&lt;id&gt;</c> (legacy child). The repo is an ancestor too; the
         ///   same-folder-in-the-main-checkout levels are added only for an 8-hex task id.</item>
         ///   <item><c>&lt;parent&gt;\&lt;repo&gt;-worktrees\&lt;id&gt;</c> (legacy sibling). The repo is NOT an
@@ -577,8 +580,8 @@ namespace MultiTerminal.Services
 
         /// <summary>
         /// True when <paramref name="canonical"/> is at or under a worktree checkout, judged by the path
-        /// text alone: <c>\.claude\worktrees\&lt;name&gt;</c> for any name, or one of the legacy
-        /// layouts with an 8-hex task id.
+        /// text alone: <c>\.claude\worktrees\&lt;name&gt;</c> for any name, or <c>\.worktrees</c> or one
+        /// of the legacy layouts with an 8-hex task id.
         /// </summary>
         internal static bool IsInsideWorktreeCheckout(string canonical)
         {

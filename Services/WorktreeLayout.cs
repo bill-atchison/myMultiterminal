@@ -5,13 +5,18 @@ using System.IO;
 namespace MultiTerminal.Services
 {
     /// <summary>
-    /// Shared helpers for the three on-disk worktree layouts used by this repo:
+    /// Shared helpers for the on-disk worktree layouts used by this repo:
     ///
     /// <list type="bullet">
     ///   <item><b>Current layout:</b>
     ///   <c>{repoRoot}/.claude/worktrees/{taskIdShort}/</c> — parent dir is
     ///   named <c>worktrees</c> under a <c>.claude</c> dir; repo root is the
     ///   great-grandparent.</item>
+    ///   <item><b>Opt-in layout (task 08a01845):</b>
+    ///   <c>{repoRoot}/.worktrees/{taskIdShort}/</c> — parent dir is named
+    ///   <c>.worktrees</c>; repo root is the grandparent. Created only when the
+    ///   WorktreeFolder setting is DotWorktrees, but always recognised, so
+    ///   worktrees made under either setting keep resolving after it changes.</item>
     ///   <item><b>Legacy (child) layout:</b>
     ///   <c>{repoRoot}/worktrees/{taskIdShort}/</c> — parent dir is named
     ///   <c>worktrees</c>; repo root is the grandparent.</item>
@@ -35,6 +40,32 @@ namespace MultiTerminal.Services
 
         /// <summary>Filename for the new child layout subfolder.</summary>
         public const string NewSubfolder = "worktrees";
+
+        /// <summary>Folder name of the opt-in <c>{repoRoot}/.worktrees/</c> layout.</summary>
+        public const string DotWorktreesFolder = ".worktrees";
+
+        /// <summary>
+        /// The worktree parents a repo root can hold, relative to it: the current
+        /// <c>.claude\worktrees</c> and the opt-in <c>.worktrees</c>. For callers that
+        /// match path prefixes rather than walk segments.
+        /// </summary>
+        public static readonly string[] RepoRelativeParents =
+        {
+            Path.Combine(".claude", NewSubfolder),
+            DotWorktreesFolder,
+        };
+
+        /// <summary>
+        /// Where a NEW worktree for <paramref name="repoRoot"/> goes: <c>{repoRoot}\.worktrees</c>
+        /// when <paramref name="dotWorktrees"/>, else <c>{repoRoot}\.claude\worktrees</c>.
+        /// </summary>
+        public static string ParentFor(string repoRoot, bool dotWorktrees)
+        {
+            string trimmed = repoRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return dotWorktrees
+                ? Path.Combine(trimmed, DotWorktreesFolder)
+                : Path.Combine(trimmed, ".claude", NewSubfolder);
+        }
 
         /// <summary>
         /// Derive the repo root for a worktree-parent directory. Returns null
@@ -128,10 +159,11 @@ namespace MultiTerminal.Services
 
         /// <summary>
         /// True when <paramref name="path"/> matches one of the MT git-worktree
-        /// layouts — a separator-bounded <c>worktrees</c> (or <c>*-worktrees</c>)
-        /// directory immediately followed by an 8-hex id segment (see
-        /// <see cref="IsWorktreeIdSegment"/>). The three historical layouts are
+        /// layouts — a separator-bounded <c>worktrees</c>, <c>.worktrees</c> (or
+        /// <c>*-worktrees</c>) directory immediately followed by an 8-hex id segment
+        /// (see <see cref="IsWorktreeIdSegment"/>). The layouts are
         /// <c>&lt;repo&gt;\.claude\worktrees\&lt;id&gt;</c> (current),
+        /// <c>&lt;repo&gt;\.worktrees\&lt;id&gt;</c> (opt-in),
         /// <c>&lt;repo&gt;\worktrees\&lt;id&gt;</c>, and
         /// <c>&lt;repo&gt;-worktrees\&lt;id&gt;</c> (legacy).
         ///
@@ -148,6 +180,7 @@ namespace MultiTerminal.Services
             {
                 bool isWorktreesDir =
                     segs[i].Equals("worktrees", StringComparison.OrdinalIgnoreCase) ||
+                    segs[i].Equals(DotWorktreesFolder, StringComparison.OrdinalIgnoreCase) ||
                     segs[i].EndsWith("-worktrees", StringComparison.OrdinalIgnoreCase);
                 if (isWorktreesDir && IsWorktreeIdSegment(segs[i + 1]))
                     return true;
@@ -168,7 +201,7 @@ namespace MultiTerminal.Services
         ///   <paramref name="mappedPath"/>=<c>{repo}/Sub/Proj</c>.</item>
         /// </list>
         ///
-        /// <para>Handles the current <c>.claude/worktrees</c> layout plus both legacy layouts
+        /// <para>Handles the current <c>.claude/worktrees</c> layout, the opt-in <c>.worktrees</c> layout, both legacy layouts
         /// (<c>{repo}/worktrees/&lt;id&gt;</c>, <c>{repoParent}/{repo}-worktrees/&lt;id&gt;</c>), and a
         /// PRUNED worktree: only the ephemeral <c>worktrees/&lt;id&gt;</c> leaf is removed on prune; the
         /// repo root (and its <c>.git</c>) persists, so the derivation + <see cref="IsLikelyGitRepoRoot"/>
@@ -221,8 +254,8 @@ namespace MultiTerminal.Services
 
         /// <summary>
         /// Derive the <c>.git</c>-validated repo root from a worktree-parent directory, covering the
-        /// current <c>.claude/worktrees</c> layout (repo root = parent of the <c>.claude</c> dir) and
-        /// both legacy layouts. Returns <c>false</c> when the directory isn't a worktrees parent or
+        /// current <c>.claude/worktrees</c> layout (repo root = parent of the <c>.claude</c> dir), the
+        /// opt-in <c>.worktrees</c> layout (repo root = its parent) and both legacy layouts. Returns <c>false</c> when the directory isn't a worktrees parent or
         /// the candidate isn't a git repo root.
         /// </summary>
         private static bool TryDeriveRepoRootFromWorktreesDir(string worktreesDir, out string repoRoot)
@@ -241,6 +274,11 @@ namespace MultiTerminal.Services
                 candidate = string.Equals(Path.GetFileName(grand), ".claude", StringComparison.OrdinalIgnoreCase)
                     ? Path.GetDirectoryName(grand)
                     : grand;
+            }
+            else if (string.Equals(worktreesName, DotWorktreesFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                // Opt-in layout: {repoRoot}/.worktrees/<id>.
+                candidate = Path.GetDirectoryName(worktreesDir);
             }
             else if (worktreesName != null && worktreesName.EndsWith(LegacySuffix, StringComparison.OrdinalIgnoreCase))
             {

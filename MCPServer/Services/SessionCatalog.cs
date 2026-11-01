@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using MultiTerminal.Services;
 
 namespace MultiTerminal.MCPServer.Services
 {
@@ -47,7 +48,7 @@ namespace MultiTerminal.MCPServer.Services
         // One line, at most 160 chars; null when nothing usable was found.
         public string Summary { get; set; }
 
-        // e.g. "5d94ac91" when Cwd is under <projectRoot>\.claude\worktrees\<id> (or the repo root's), else null.
+        // e.g. "5d94ac91" when Cwd is under <projectRoot>\.claude\worktrees\<id> or \.worktrees\<id> (or the repo root's), else null.
         public string WorktreeId { get; set; }
 
         // The git repo root whose .claude\worktrees the cwd may be under, when the project folder is a
@@ -523,14 +524,19 @@ namespace MultiTerminal.MCPServer.Services
                 EncodeProjectPath(root),
                 SessionDiscovery.GetProjectFolderName(root),
             };
-            // Each prefix with the base whose .claude\worktrees it names: the project root always, and the
-            // repo root when the project is a subfolder of its repo (ticket 3fd3c9a7).
-            var prefixes = new List<(string Prefix, string Base)>();
+            // Each prefix with the worktrees folder it names: under the project root always, and under the
+            // repo root when the project is a subfolder of its repo (ticket 3fd3c9a7). Both .claude\worktrees
+            // and the opt-in .worktrees (task 08a01845), whatever the setting, so older sessions stay listed.
+            var prefixes = new List<(string Prefix, string Parent)>();
             foreach (var b in worktreeBase == null ? new[] { root } : new[] { root, worktreeBase })
             {
-                var worktreesPrefix = b + @"\.claude\worktrees\";
-                prefixes.Add((EncodeProjectPath(worktreesPrefix), b));
-                prefixes.Add((SessionDiscovery.GetProjectFolderName(worktreesPrefix), b));
+                foreach (var rel in WorktreeLayout.RepoRelativeParents)
+                {
+                    var parent = Path.Combine(b, rel);
+                    var worktreesPrefix = parent + "\\";
+                    prefixes.Add((EncodeProjectPath(worktreesPrefix), parent));
+                    prefixes.Add((SessionDiscovery.GetProjectFolderName(worktreesPrefix), parent));
+                }
             }
 
             try
@@ -542,7 +548,7 @@ namespace MultiTerminal.MCPServer.Services
                         if (exactNames.Contains(name))
                             return true;
                         var match = prefixes.FirstOrDefault(p => name.Length > p.Prefix.Length && name.StartsWith(p.Prefix, StringComparison.OrdinalIgnoreCase));
-                        return match.Prefix != null && WorktreeMayExist(match.Base, name.Substring(match.Prefix.Length));
+                        return match.Prefix != null && WorktreeMayExist(match.Parent, name.Substring(match.Prefix.Length));
                     })
                     .ToList();
             }
@@ -555,19 +561,19 @@ namespace MultiTerminal.MCPServer.Services
 
         /// <summary>
         /// False only when <paramref name="encodedRest"/> (the part of a transcript folder name after
-        /// the encoded <c>&lt;root&gt;\.claude\worktrees\</c> prefix) decodes UNAMBIGUOUSLY to a worktree
-        /// id and <c>&lt;root&gt;\.claude\worktrees\&lt;id&gt;</c> does not exist: every session in that
+        /// the encoded <c>&lt;worktreesParent&gt;\</c> prefix) decodes UNAMBIGUOUSLY to a worktree
+        /// id and <c>&lt;worktreesParent&gt;\&lt;id&gt;</c> does not exist: every session in that
         /// folder ran in a deleted worktree, so none of its transcripts is worth reading. Both encodings
         /// turn '\' into '-', so a rest of letters and digits only is exactly one segment, spelled as on
         /// disk; anything else ('-', '.', a subfolder) could be several paths and is kept.
         /// </summary>
-        private bool WorktreeMayExist(string root, string encodedRest)
+        private bool WorktreeMayExist(string worktreesParent, string encodedRest)
         {
             if (encodedRest.Length == 0 || !encodedRest.All(c => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')))
                 return true;
             try
             {
-                return DirectoryExists(Path.Combine(root, ".claude", "worktrees", encodedRest));
+                return DirectoryExists(Path.Combine(worktreesParent, encodedRest));
             }
             catch (Exception ex)
             {
@@ -694,8 +700,8 @@ namespace MultiTerminal.MCPServer.Services
         ///
         /// <para>Accepted: a fully-qualified local drive path (<c>X:\...</c>), canonicalised with
         /// <see cref="Path.GetFullPath(string)"/>, that is exactly the project root or lies at or below
-        /// <c>&lt;root&gt;\.claude\worktrees\&lt;one segment&gt;</c> (a session may have started in a
-        /// subfolder of its worktree). Rejected: UNC (<c>\\host\share</c>), device paths (<c>\\?\</c>,
+        /// <c>&lt;root&gt;\.claude\worktrees\&lt;one segment&gt;</c> or <c>&lt;root&gt;\.worktrees\&lt;one segment&gt;</c>
+        /// (a session may have started in a subfolder of its worktree). Rejected: UNC (<c>\\host\share</c>), device paths (<c>\\?\</c>,
         /// <c>\\.\</c>), relative and drive-relative (<c>C:foo</c>) paths, any ':' past the drive
         /// (alternate data streams), <c>&lt;root&gt;\.claude\worktrees</c> itself, and everything else
         /// under or outside the root. Comparison is ordinal-ignore-case on the canonical forms, with a
@@ -738,13 +744,17 @@ namespace MultiTerminal.MCPServer.Services
             return string.Equals(first, r, StringComparison.OrdinalIgnoreCase);
         }
 
-        // dir is at or below <baseDir>\.claude\worktrees\<one non-empty segment>.
+        // dir is at or below <baseDir>\.claude\worktrees\<one non-empty segment> or the same under <baseDir>\.worktrees\.
         private static bool IsUnderWorktrees(string baseDir, string dir)
         {
-            var worktrees = baseDir.TrimEnd('\\') + @"\.claude\worktrees\";
-            if (!dir.StartsWith(worktrees, StringComparison.OrdinalIgnoreCase))
-                return false;
-            return dir.Substring(worktrees.Length).Split('\\')[0].Length > 0;
+            foreach (var rel in WorktreeLayout.RepoRelativeParents)
+            {
+                var worktrees = baseDir.TrimEnd('\\') + "\\" + rel + "\\";
+                if (dir.StartsWith(worktrees, StringComparison.OrdinalIgnoreCase)
+                    && dir.Substring(worktrees.Length).Split('\\')[0].Length > 0)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>
@@ -799,12 +809,15 @@ namespace MultiTerminal.MCPServer.Services
                 return null;
             }
 
-            var prefix = Path.Combine(root, ".claude", "worktrees") + Path.DirectorySeparatorChar;
-            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                return null;
-
-            var id = full.Substring(prefix.Length).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-            return string.IsNullOrWhiteSpace(id) ? null : id;
+            foreach (var rel in WorktreeLayout.RepoRelativeParents)
+            {
+                var prefix = Path.Combine(root, rel) + Path.DirectorySeparatorChar;
+                if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var id = full.Substring(prefix.Length).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
+                return string.IsNullOrWhiteSpace(id) ? null : id;
+            }
+            return null;
         }
 
         private static string NormalizeDir(string dir) => TrimDir(Path.GetFullPath(dir));
