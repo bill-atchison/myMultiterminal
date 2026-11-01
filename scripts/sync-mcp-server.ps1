@@ -85,16 +85,33 @@ if (-not (Test-Path -LiteralPath $sourceIndex)) {
 
 # --- Worktree skip (ticket 4fec40e2) ---------------------------------------
 # The non-fatal dev APPDATA sync must only deploy from the ROOT repo checkout.
-# A git worktree (.claude\worktrees\<id>) can carry an mcp/index.js from a branch
-# that predates a consolidation merge; firing the dev sync from such a build would
-# clobber the reviewed live server (in %APPDATA%) with an OLDER tool set. The
-# mtime "newer-target" guard above does NOT catch this -- a fresh worktree
-# checkout writes brand-new file timestamps, so its stale index.js looks newer
-# than the live copy. Gate on the source PATH instead: only root/official builds
-# deploy to the live install. The fatal installer-staging path (-FailOnError) is
+# A linked git worktree (wherever it lives: .claude\worktrees\<id>, .worktrees\<id>,
+# or anywhere else) can carry an mcp/index.js from a branch that predates a
+# consolidation merge; firing the dev sync from such a build would clobber the
+# reviewed live server (in %APPDATA%) with an OLDER tool set. The mtime
+# "newer-target" guard below does NOT catch this -- a fresh worktree checkout
+# writes brand-new file timestamps, so its stale index.js looks newer than the
+# live copy. So only a main checkout deploys to the live install. A linked
+# worktree is recognised by its checkout root's .git being a FILE (a "gitdir:"
+# pointer) rather than a directory; that holds for any folder name, which a path
+# match does not (task 08a01845: .worktrees\<id> builds slipped past the old
+# .claude\worktrees regex). The path match stays as a fallback for a checkout
+# whose .git cannot be read. The fatal installer-staging path (-FailOnError) is
 # intentionally exempt -- it stages into the repo-local installer\mcp-dist, is
 # worktree-irrelevant, and must always run for a correct Release/installer build.
-if (-not $FailOnError -and $SourceDir -match '\.claude[\\/]+worktrees[\\/]') {
+function Test-LinkedWorktree([string]$dir) {
+    # Walk up from the source dir to the nearest folder holding .git: that is the
+    # checkout root (SourceDir is normally <root>\mcp, but a caller may pass any subfolder).
+    $cur = (Resolve-Path -LiteralPath $dir).ProviderPath
+    while ($cur) {
+        $dotGit = Join-Path $cur ".git"
+        if (Test-Path -LiteralPath $dotGit -PathType Container) { return $false }
+        if (Test-Path -LiteralPath $dotGit -PathType Leaf) { return $true }
+        $cur = Split-Path -Parent $cur
+    }
+    return $false
+}
+if (-not $FailOnError -and ((Test-LinkedWorktree $SourceDir) -or $SourceDir -match '(\.claude[\\/]+worktrees|\.worktrees)[\\/]')) {
     Write-Host "MCPSYNC SKIP: worktree build -- root/CI builds deploy the live %APPDATA% MCP server (source: $SourceDir)."
     exit 0
 }
