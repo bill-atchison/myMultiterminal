@@ -3415,7 +3415,19 @@ namespace MultiTerminal.Docking
             _statusBar.UpdateStatus(terminalName, avatarUrl, activityDescription, taskTitle, taskId, status, projectName, projectDescription, workingOn);
 
             _debugLogService?.Trace("TerminalDocument", "_statusBar.UpdateStatus call completed");
+
+            HeaderTaskTitle = taskTitle;
+            HeaderChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        /// <summary>The title of the ticket this pane's header last showed, or null (task 7b88db3e).</summary>
+        public string HeaderTaskTitle { get; private set; }
+
+        /// <summary>
+        /// Raised after every header refresh, so the main window title can follow the focused pane's
+        /// project and ticket (task 7b88db3e).
+        /// </summary>
+        public event EventHandler HeaderChanged;
 
         /// <summary>
         /// The project this pane's header last showed: the registered project containing the

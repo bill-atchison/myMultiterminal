@@ -875,7 +875,8 @@ namespace MultiTerminal
             SuspendLayout();
 
             var version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
-            Text = $"MultiTerminal v{version.Major}.{version.Minor}.{version.Build}.{version.Revision}";
+            _idleWindowTitle = $"MultiTerminal v{version.Major}.{version.Minor}.{version.Build}.{version.Revision}";
+            Text = _idleWindowTitle;
             Size = new Size(1200, 800);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(30, 30, 30);
@@ -1582,7 +1583,9 @@ namespace MultiTerminal
                             _debugLogService?.Info("MainForm", successMsg);
 
                             // Also write to status (if status bar exists, we'll add it later)
-                            Text = $"MultiTerminal - REST API: Running on port {_mcpServer.Port}";
+                            _apiPort = _mcpServer.Port;
+                            _idleWindowTitle = $"MultiTerminal - REST API: Running on port {_mcpServer.Port}";
+                            RefreshWindowTitle();
                         }));
                     }
                     catch (Exception ex)
@@ -7469,6 +7472,7 @@ namespace MultiTerminal
                         // rail watched the first two. The green border above proved the third was
                         // detectable all along; nothing was telling the rail about it.
                         SyncAttentionPanelFocus(doc);
+                        SetWindowTitleFocus(doc);
 
                         break;
                     }
@@ -7894,6 +7898,7 @@ namespace MultiTerminal
                 // The Attention Rail's highlight has to follow focus changed by clicking a TAB,
                 // not just focus it requested itself (task 42052f0c, pipeline run 1).
                 SyncAttentionPanelFocus(activeDoc);
+                SetWindowTitleFocus(activeDoc);
 
                 // Update focus borders on all terminals
                 SuspendLayout();
@@ -7952,6 +7957,38 @@ namespace MultiTerminal
             // Task e4924065: the header's GitHub band follows the pane's project.
             doc.GitHubLinkRequested += OnPaneGitHubLinkRequested;
             doc.SettingsProjectChanged += (s, projectId) => PostGitHubUi(() => RefreshGitHubBands(null));
+
+            // Task 7b88db3e: the window title follows the focused pane's project and ticket.
+            doc.HeaderChanged += (s, e) => { if (s == _titleFocusedDoc) RefreshWindowTitle(); };
+        }
+
+        // Task 7b88db3e: the main window title names the focused pane, so screenpipe (recording the
+        // VM's window titles) can find the project. Focus arrives by tab activation and by terminal
+        // clicks, because ActiveDocumentChanged does not fire for a click into a WebView2 terminal.
+        private string _idleWindowTitle;
+        private int? _apiPort;
+        private TerminalDocument _titleFocusedDoc;
+
+        private void SetWindowTitleFocus(TerminalDocument doc)
+        {
+            _titleFocusedDoc = doc;
+            RefreshWindowTitle();
+        }
+
+        private void RefreshWindowTitle()
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(RefreshWindowTitle));
+                return;
+            }
+
+            var doc = _titleFocusedDoc;
+            if (doc != null && doc.IsDisposed) doc = _titleFocusedDoc = null;
+            string title = MainWindowTitle.Format(_idleWindowTitle, _apiPort,
+                doc?.HeaderProjectName, doc?.CustomTitle, doc?.HeaderTaskTitle);
+            if (!string.Equals(Text, title, StringComparison.Ordinal))
+                Text = title;
         }
 
         private void OnPanePromptSubmitted(TerminalDocument doc)
@@ -8262,6 +8299,8 @@ namespace MultiTerminal
             // The Owner closed the pane (task 7d20e94c). A close_helper close already ended the launch
             // first, and nothing is written once MT is shutting down.
             _paneLaunches?.OnPaneClosed(doc.DocId);
+
+            if (doc == _titleFocusedDoc) SetWindowTitleFocus(null);
 
             // Drop it from the terminal -> doc map.
             lock (_terminalDocMapLock)
