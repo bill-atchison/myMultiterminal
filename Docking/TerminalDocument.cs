@@ -3345,7 +3345,7 @@ namespace MultiTerminal.Docking
             }
 
             // Look up the project that CONTAINS the working directory, so a task worktree
-            // (<root>\.claude\worktrees\<id>\...) shows its project rather than the worktree's
+            // (<root>\.claude\worktrees\<id>\... or <root>\.worktrees\<id>\...) shows its project rather than the worktree's
             // folder name (task 19a26090). The statusline drift block already resolved this way;
             // this exact-path match was the one place that did not. If the folder isn't under a
             // registered MT project, fall back to the folder's leaf name so Row 1 still shows
@@ -4061,7 +4061,7 @@ namespace MultiTerminal.Docking
                             {
                                 // Containment match (deepest registered root that contains the
                                 // folder), not exact-path: an active-task terminal's real cwd is
-                                // a worktree under .claude\worktrees\, which never exact-matches
+                                // a worktree under .claude\worktrees\ or .worktrees\, which never exact-matches
                                 // a registered root — the old exact match resolved null here and
                                 // unscoped the HUD panels to a cross-project view (task e8c6b52f).
                                 var registered = _messageBroker?.ProjectService?.GetAllRegisteredProjects();

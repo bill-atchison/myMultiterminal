@@ -9,7 +9,7 @@ namespace MultiTerminal.Services
     /// Resolves which registered project owns a folder by path containment: the folder
     /// matches a project when it IS the project root or lives anywhere beneath it.
     /// Exact-path matching is not enough for HUD scoping — an active-task terminal's
-    /// real working directory is a worktree under <c>.claude\worktrees\</c>, which never
+    /// real working directory is a worktree under <c>.claude\worktrees\</c> (or <c>.worktrees\</c>), which never
     /// exact-matches a registered root (task e8c6b52f).
     /// </summary>
     public static class ProjectPathResolver

@@ -184,7 +184,55 @@ namespace MultiTerminal.Tests
             }
         }
 
+        /// <summary>
+        /// Task 08a01845: with the WorktreeFolder setting on DotWorktrees the canonical worktree
+        /// lands at <c>{mainRoot}\.worktrees\&lt;id&gt;</c>, the folder is added to info/exclude so the
+        /// main checkout stays clean, and the stored path prunes like any other.
+        /// </summary>
+        [Fact]
+        public async System.Threading.Tasks.Task DotWorktrees_CreatesUnderDotWorktrees_StaysIgnored_AndPrunes()
+        {
+            IsolateFromGlobalExcludes();
+            var mgr = new WorktreeManager(_db, useDotWorktrees: () => true);
+
+            var wt = await mgr.CreateForTaskAsync(TaskId, "Alice", isAssignee: true, _repoRoot);
+
+            Assert.Equal(Norm(Path.Combine(_repoRoot, ".worktrees", TaskId)), Norm(wt.WorktreePath));
+            Assert.True(Directory.Exists(wt.WorktreePath));
+            Assert.Contains("/.worktrees/", File.ReadAllLines(ExcludePath()));
+            Assert.Equal("", RunGit(_repoRoot, "status", "--porcelain").Trim());
+
+            Assert.True(await mgr.PruneForTaskAsync(TaskId, "Alice", _repoRoot));
+            Assert.False(Directory.Exists(wt.WorktreePath));
+        }
+
+        /// <summary>
+        /// The info/exclude write keeps the user's last line intact (adds the missing newline
+        /// first) and is not repeated once git already ignores the folder.
+        /// </summary>
+        [Fact]
+        public async System.Threading.Tasks.Task DotWorktrees_ExcludeAppendedOnce_AfterUnterminatedLine()
+        {
+            IsolateFromGlobalExcludes();
+            File.WriteAllText(ExcludePath(), "# mine");
+            var mgr = new WorktreeManager(_db, useDotWorktrees: () => true);
+
+            await mgr.CreateForTaskAsync(TaskId, "Alice", isAssignee: true, _repoRoot);
+            await mgr.CreateForTaskAsync(TaskId, "Bob", isAssignee: false, _repoRoot);
+
+            var lines = File.ReadAllLines(ExcludePath());
+            Assert.Contains("# mine", lines);
+            Assert.Single(lines, l => l == "/.worktrees/");
+        }
+
         // ---- helpers ------------------------------------------------------
+
+        private string ExcludePath() => Path.Combine(_repoRoot, ".git", "info", "exclude");
+
+        // A developer's global excludes file may already ignore .worktrees, which would skip
+        // the write these tests assert on.
+        private void IsolateFromGlobalExcludes() =>
+            RunGit(_repoRoot, "config", "core.excludesFile", Path.Combine(_repoRoot, "no-global-excludes"));
 
         /// <summary>Canonicalize a path (resolves + normalizes separators) so
         /// comparisons survive git's forward-slash output vs. Path.Combine backslashes.</summary>

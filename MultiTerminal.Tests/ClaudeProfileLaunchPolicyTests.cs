@@ -349,6 +349,24 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public void A_dot_worktrees_task_worktree_is_paired_with_the_main_checkout_like_a_claude_one()
+        {
+            // Task 08a01845: the opt-in <repo>\.worktrees\<id> layout resolves through WorktreeLayout.
+            string repo = MakeRepoWithWorktree(out _);
+            string dotWorktree = Path.Combine(repo, ".worktrees", "c8ee0eec");
+            Directory.CreateDirectory(Path.Combine(dotWorktree, "Services"));
+
+            var inside = ClaudeProfileLaunchPolicy.CandidateFolders(Path.Combine(dotWorktree, "Services"));
+            Assert.Equal(
+                new[] { Path.Combine(dotWorktree, "Services"), Path.Combine(repo, "Services"), dotWorktree, repo },
+                inside.Take(4));
+            Assert.Equal(
+                new[] { Path.Combine(dotWorktree, "Services"), Path.Combine(repo, "Services") },
+                ClaudeProfileLaunchPolicy.LaunchLevels(Path.Combine(dotWorktree, "Services")));
+            Assert.True(ClaudeProfileLaunchPolicy.IsInsideWorktreeCheckout(dotWorktree));
+        }
+
+        [Fact]
         public void A_pane_in_a_task_worktree_takes_the_profile_of_the_project_at_its_repo()
         {
             string repo = MakeRepoWithWorktree(out string worktree);

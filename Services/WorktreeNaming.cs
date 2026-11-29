@@ -16,7 +16,8 @@ namespace MultiTerminal.Services
     /// <c>.claude/worktrees/&lt;idShort&gt;</c> — byte-identical to the pre-isolation
     /// layout. Each helper gets their own worktree on branch
     /// <c>task/&lt;idShort&gt;--&lt;slug&gt;</c> at
-    /// <c>.claude/worktrees/&lt;idShort&gt;--&lt;slug&gt;</c>.</para>
+    /// <c>.claude/worktrees/&lt;idShort&gt;--&lt;slug&gt;</c>. With the WorktreeFolder setting on
+    /// DotWorktrees the same names go under <c>.worktrees/</c>.</para>
     ///
     /// <para><b>Why the <c>--</c> separator and NOT <c>task/&lt;id&gt;/&lt;agent&gt;</c>:</b>
     /// git stores refs as files, so the ref <c>task/&lt;id&gt;</c> (a file) and
@@ -133,7 +134,7 @@ namespace MultiTerminal.Services
 
         /// <summary>
         /// Worktree dir name for an agent on a task, choosing canonical vs helper form.
-        /// Combine with the <c>.claude/worktrees</c> parent to get the full path.
+        /// Combine with <see cref="WorktreeLayout.ParentFor"/> to get the full path.
         /// </summary>
         public static string DirNameFor(string taskId, string agentName, bool isCanonical) =>
             isCanonical ? CanonicalDirName(taskId) : HelperDirName(taskId, agentName);

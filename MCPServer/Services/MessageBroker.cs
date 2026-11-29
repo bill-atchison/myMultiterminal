@@ -1689,7 +1689,8 @@ namespace MultiTerminal.MCPServer.Services
                     Action = action,
                     Content = content,
                     RelatedId = relatedId,
-                }));
+                }),
+                () => SettingsService.Default.UseDotWorktrees());
             _autoCommit = new MultiTerminal.Services.WorktreeAutoCommitService(_taskDb);
             _merge = new MultiTerminal.Services.WorktreeMergeService(_taskDb);
             _janitor = new MultiTerminal.Services.WorktreeJanitorService(_taskDb);

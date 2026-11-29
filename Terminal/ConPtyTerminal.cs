@@ -731,9 +731,9 @@ namespace MultiTerminal.Terminal
             // worktree — when the task completed and the worktree was pruned, the
             // shell was stranded inside a deleted dir and `git worktree remove`
             // could not remove its own cwd. Instead the session-start skill now
-            // calls EnterWorktree(path=.claude/worktrees/<id>) to switch the
-            // process into the worktree (CLI >= 2.1.157), and ExitWorktree(keep)
-            // returns to repoRoot before prune. MULTITERMINAL_TASK_WORKTREE is
+            // calls EnterWorktree(path=<repo>/.claude/worktrees/<id>, or the opt-in
+            // <repo>/.worktrees/<id>) to switch the process into the worktree
+            // (CLI >= 2.1.157), and ExitWorktree(keep) returns to repoRoot before prune. MULTITERMINAL_TASK_WORKTREE is
             // still exported above so the skill + MCP tools resolve the path.
             // CWD STRATEGY (ExitWorktree-compatibility experiment): do NOT pass a
             // native working directory to CreateProcess (lpCurrentDirectory=null below,

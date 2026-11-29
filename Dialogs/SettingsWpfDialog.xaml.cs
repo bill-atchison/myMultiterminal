@@ -334,6 +334,7 @@ namespace MultiTerminal.Dialogs
             WorktreeModeCheck.IsChecked = string.Equals(
                 _settings.GetWorktreeMode(), SettingsService.WorktreeModeOn,
                 StringComparison.OrdinalIgnoreCase);
+            WorktreeFolderDotCheck.IsChecked = _settings.UseDotWorktrees();
 
             // Claude commands
             _commands = _settings.GetClaudeCommands();
@@ -391,6 +392,10 @@ namespace MultiTerminal.Dialogs
                     WorktreeModeCheck.IsChecked == true
                         ? SettingsService.WorktreeModeOn
                         : SettingsService.WorktreeModeOff);
+                _settings.SetWorktreeFolder(
+                    WorktreeFolderDotCheck.IsChecked == true
+                        ? SettingsService.WorktreeFolderDotWorktrees
+                        : SettingsService.WorktreeFolderClaudeWorktrees);
 
                 _settings.SetClaudeCommands(_commands);
 

@@ -577,20 +577,24 @@ namespace MultiTerminal.Services
 
         /// <summary>
         /// The "Where" text of a helper row: "project folder", "worktree &lt;id&gt;" (the segment after
-        /// <c>.claude\worktrees\</c>), or "—" with no folder. The id is display-sanitised: the cwd came from
+        /// <c>.claude\worktrees\</c> or <c>.worktrees\</c>), or "—" with no folder. The id is display-sanitised: the cwd came from
         /// the pane's launch and is shown, never launched from (the resume uses the transcript's own cwd).
         /// </summary>
         public static string HelperWhere(string cwd)
         {
             if (string.IsNullOrWhiteSpace(cwd))
                 return "—";
-            const string marker = @"\.claude\worktrees\";
             var normalized = cwd.Replace('/', '\\');
-            int at = normalized.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (at < 0)
-                return "project folder";
-            var id = normalized.Substring(at + marker.Length).Split('\\')[0];
-            return id.Length == 0 ? "project folder" : $"worktree {SessionCatalog.ToDisplayText(id)}";
+            foreach (var rel in WorktreeLayout.RepoRelativeParents)
+            {
+                string marker = "\\" + rel + "\\";
+                int at = normalized.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                if (at < 0)
+                    continue;
+                var id = normalized.Substring(at + marker.Length).Split('\\')[0];
+                return id.Length == 0 ? "project folder" : $"worktree {SessionCatalog.ToDisplayText(id)}";
+            }
+            return "project folder";
         }
 
         /// <summary>The reason a still-running launch of THIS MT run gives (task 7d20e94c).</summary>

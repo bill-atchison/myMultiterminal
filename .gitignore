@@ -78,6 +78,8 @@ Thumbs.db
 # (task 0134ec2f). Legacy /worktrees/ kept for transition / pre-existing trees.
 .claude/worktrees/
 /worktrees/
+# Opt-in location (Settings > Git, task 08a01845).
+/.worktrees/
 
 # Transient agent/runtime state (regeneratable, not team-wide)
 .claude/scheduled_tasks.lock

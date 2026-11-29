@@ -721,6 +721,19 @@
                                    FontSize="11"
                                    TextWrapping="Wrap"
                                    Margin="22,4,0,0"/>
+                        <CheckBox x:Name="WorktreeFolderDotCheck"
+                                  Content="Create task worktrees in .worktrees\ (instead of .claude\worktrees\)"
+                                  Foreground="#E0E0E0"
+                                  FontFamily="Segoe UI"
+                                  FontSize="13"
+                                  Margin="0,10,0,0"
+                                  VerticalContentAlignment="Center"/>
+                        <TextBlock Text="Applies to the next task you activate; existing worktrees stay where they are. Claude Code asks for permission each time an agent enters a .worktrees\ worktree, and an agent already in a worktree must exit it before entering another."
+                                   Foreground="#808080"
+                                   FontFamily="Segoe UI"
+                                   FontSize="11"
+                                   TextWrapping="Wrap"
+                                   Margin="22,4,0,0"/>
                     </StackPanel>
                 </GroupBox>
 

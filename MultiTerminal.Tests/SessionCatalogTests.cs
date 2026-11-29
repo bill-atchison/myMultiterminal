@@ -165,6 +165,65 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public void DotWorktrees_folder_session_is_listed_with_its_worktree_id()
+        {
+            // Task 08a01845: the opt-in <root>\.worktrees\<id> layout lists and maps like .claude\worktrees.
+            var dotDir = Directory.CreateDirectory(Path.Combine(_projectRoot, ".worktrees", "beef1234")).FullName;
+            var dotFolder = Directory.CreateDirectory(Path.Combine(_projectsRoot, SessionCatalog.EncodeProjectPath(dotDir))).FullName;
+            var id = Write(dotFolder, Now.AddHours(-1), User("start", _projectRoot), Assistant("in the worktree", dotDir));
+
+            var entry = Assert.Single(List());
+            Assert.Equal(id, entry.SessionId);
+            Assert.Equal(dotDir, entry.Cwd);
+            Assert.Equal("beef1234", entry.WorktreeId);
+        }
+
+        [Fact]
+        public void DotWorktrees_folder_of_another_tool_is_not_listed()
+        {
+            // Task af1ac695: a repo may keep other tools' worktrees in .worktrees (myScreenpipe's
+            // .worktrees\<branch>). Their sessions are not this project's and must not be offered.
+            var otherDir = Directory.CreateDirectory(Path.Combine(_projectRoot, ".worktrees", "feature-x")).FullName;
+            var otherFolder = Directory.CreateDirectory(Path.Combine(_projectsRoot, SessionCatalog.EncodeProjectPath(otherDir))).FullName;
+            Write(otherFolder, Now.AddHours(-1), User("start", otherDir), Assistant("in the other worktree", otherDir));
+
+            Assert.Empty(List());
+        }
+
+        [Fact]
+        public void DotWorktrees_folders_of_another_tool_do_not_use_up_the_read_budget()
+        {
+            // Task af1ac695 (pipeline Run 1, cross-model review): another tool's transcripts used to be read
+            // and rejected one by one, so enough newer ones used up List's read budget (max * ReadBudgetFactor)
+            // before this project's older session was reached. They are now skipped before any read.
+            var otherDir = Directory.CreateDirectory(Path.Combine(_projectRoot, ".worktrees", "feature-x")).FullName;
+            var otherFolder = Directory.CreateDirectory(Path.Combine(_projectsRoot, SessionCatalog.EncodeProjectPath(otherDir))).FullName;
+            var foreign = 15 * SessionCatalog.ReadBudgetFactor + 5;
+            for (var i = 0; i < foreign; i++)
+                Write(otherFolder, Now.AddMinutes(-i - 1), User("start", otherDir), Assistant("other tool", otherDir));
+            var mine = Write(_rootFolder, Now.AddDays(-1), User("start", _projectRoot), Assistant("mine", _projectRoot));
+
+            var entry = Assert.Single(List());
+            Assert.Equal(mine, entry.SessionId);
+        }
+
+        [Theory]
+        [InlineData("abcd1234", true)]
+        [InlineData("ABCD1234", true)]
+        [InlineData("abcd1234--helper", true)]
+        [InlineData("abcd1234-tests", true)]
+        [InlineData("feature-x", false)]
+        [InlineData("abcd123", false)]
+        [InlineData("abcd123g", false)]
+        [InlineData("abcd12345", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void MayNameMtWorktree_keeps_every_encoding_an_MT_id_can_produce(string encodedRest, bool expected)
+        {
+            Assert.Equal(expected, SessionCatalog.MayNameMtWorktree(encodedRest));
+        }
+
+        [Fact]
         public void Session_that_only_cd_ed_into_a_worktree_resumes_from_the_folder_it_is_stored_under()
         {
             // Real shape (PM transcript 99fede3b): stored in the ROOT folder, last cwd is a subdir of a
@@ -404,6 +463,16 @@ namespace MultiTerminal.Tests
         [InlineData(@"C:/proj", @"C:\proj")]
         [InlineData(@"C:\proj\.claude\worktrees\abcd1234", @"C:\proj\.claude\worktrees\abcd1234")]
         [InlineData(@"C:\proj\.claude\worktrees\abcd1234\Docking", @"C:\proj\.claude\worktrees\abcd1234\Docking")]
+        [InlineData(@"C:\proj\.worktrees\abcd1234", @"C:\proj\.worktrees\abcd1234")]
+        [InlineData(@"C:\proj\.worktrees\abcd1234\Docking", @"C:\proj\.worktrees\abcd1234\Docking")]
+        [InlineData(@"C:\proj\.worktrees\abcd1234--helper", @"C:\proj\.worktrees\abcd1234--helper")]
+        // task af1ac695: any .claude\worktrees child still counts (MT's own folder), but under .worktrees only
+        // an MT id does, because other tools keep their worktrees there
+        [InlineData(@"C:\proj\.claude\worktrees\feature-x", @"C:\proj\.claude\worktrees\feature-x")]
+        [InlineData(@"C:\proj\.worktrees\feature-x", null)]
+        [InlineData(@"C:\proj\.worktrees\feature-x\src", null)]
+        [InlineData(@"C:\proj\.worktrees\abcd123", null)]
+        [InlineData(@"C:\proj\.worktrees\abcd123g", null)]
         // rejected: UNC, device paths, relative, drive-relative, ADS
         [InlineData(@"\\evilhost\share", null)]
         [InlineData(@"\\evilhost\share\proj", null)]
@@ -428,6 +497,9 @@ namespace MultiTerminal.Tests
         [InlineData(@"C:\proj\.claude\worktrees", null)]
         [InlineData(@"C:\proj\.claude\worktrees\", null)]
         [InlineData(@"C:\proj\.claude\worktreesX\abcd1234", null)]
+        [InlineData(@"C:\proj\.worktrees", null)]
+        [InlineData(@"C:\proj2\.worktrees\abcd1234", null)]
+        [InlineData(@"C:\proj\.worktrees\..\..\other", null)]
         // rejected: '..' climbing out after canonicalisation
         [InlineData(@"C:\proj\.claude\worktrees\abcd1234\..\..\..\..\other", null)]
         [InlineData(@"C:\proj\.claude\worktrees\..", null)]
