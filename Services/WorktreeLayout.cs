@@ -44,6 +44,9 @@ namespace MultiTerminal.Services
         /// <summary>Folder name of the opt-in <c>{repoRoot}/.worktrees/</c> layout.</summary>
         public const string DotWorktreesFolder = ".worktrees";
 
+        // Parent of the current layout's NewSubfolder.
+        private const string ClaudeFolder = ".claude";
+
         /// <summary>
         /// The worktree parents a repo root can hold, relative to it: the current
         /// <c>.claude\worktrees</c> and the opt-in <c>.worktrees</c>. For callers that
@@ -51,7 +54,7 @@ namespace MultiTerminal.Services
         /// </summary>
         public static readonly string[] RepoRelativeParents =
         {
-            Path.Combine(".claude", NewSubfolder),
+            Path.Combine(ClaudeFolder, NewSubfolder),
             DotWorktreesFolder,
         };
 
@@ -64,7 +67,7 @@ namespace MultiTerminal.Services
             string trimmed = repoRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             return dotWorktrees
                 ? Path.Combine(trimmed, DotWorktreesFolder)
-                : Path.Combine(trimmed, ".claude", NewSubfolder);
+                : Path.Combine(trimmed, ClaudeFolder, NewSubfolder);
         }
 
         /// <summary>
@@ -271,7 +274,7 @@ namespace MultiTerminal.Services
 
                 // Current layout: {repoRoot}/.claude/worktrees/<id> — repo root is the parent of the
                 // .claude dir. Legacy child layout: {repoRoot}/worktrees/<id>.
-                candidate = string.Equals(Path.GetFileName(grand), ".claude", StringComparison.OrdinalIgnoreCase)
+                candidate = string.Equals(Path.GetFileName(grand), ClaudeFolder, StringComparison.OrdinalIgnoreCase)
                     ? Path.GetDirectoryName(grand)
                     : grand;
             }

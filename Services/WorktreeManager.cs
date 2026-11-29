@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using MultiTerminal.MCPServer.Models;
 
@@ -37,7 +38,7 @@ namespace MultiTerminal.Services
         private readonly Func<bool> _useDotWorktrees;
 
         // Two activations in the same repo may both append to .git/info/exclude.
-        private static readonly System.Threading.SemaphoreSlim ExcludeLock = new System.Threading.SemaphoreSlim(1, 1);
+        private static readonly SemaphoreSlim ExcludeLock = new SemaphoreSlim(1, 1);
 
         /// <summary>
         /// Activity-log callback signature: <c>(action, content, relatedId)</c>.
@@ -662,12 +663,18 @@ namespace MultiTerminal.Services
                     mainRoot, "check-ignore", "-q", WorktreeLayout.DotWorktreesFolder + "/x").ConfigureAwait(false);
                 if (ignoredExit == 0) return;
                 if (ignoredExit != 1)
-                    throw new InvalidOperationException($"git check-ignore exited {ignoredExit}: {ignoredErr.Trim()}");
+                {
+                    ReportExcludeFailed(mainRoot, $"git check-ignore exited {ignoredExit}: {ignoredErr.Trim()}");
+                    return;
+                }
 
                 var (pathExit, pathOut, pathErr) = await GitExec.RunAsync(
                     mainRoot, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").ConfigureAwait(false);
                 if (pathExit != 0 || string.IsNullOrWhiteSpace(pathOut))
-                    throw new InvalidOperationException($"git rev-parse --git-path info/exclude exited {pathExit}: {pathErr.Trim()}");
+                {
+                    ReportExcludeFailed(mainRoot, $"git rev-parse --git-path info/exclude exited {pathExit}: {pathErr.Trim()}");
+                    return;
+                }
 
                 // CA3003: the path is git's own answer for this repo's admin dir, not user input.
 #pragma warning disable CA3003
@@ -680,14 +687,19 @@ namespace MultiTerminal.Services
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[WorktreeManager] could not add .worktrees to info/exclude in '{mainRoot}': {ex.Message}");
-                _activitySink?.Invoke("worktree_exclude_failed",
-                    $"Could not add /.worktrees/ to .git/info/exclude in {mainRoot}, so task worktrees may show as untracked: {ex.Message}", null);
+                ReportExcludeFailed(mainRoot, ex.Message);
             }
             finally
             {
                 ExcludeLock.Release();
             }
+        }
+
+        private void ReportExcludeFailed(string mainRoot, string reason)
+        {
+            Debug.WriteLine($"[WorktreeManager] could not add .worktrees to info/exclude in '{mainRoot}': {reason}");
+            _activitySink?.Invoke("worktree_exclude_failed",
+                $"Could not add /.worktrees/ to .git/info/exclude in {mainRoot}, so task worktrees may show as untracked: {reason}", null);
         }
 
         /// <summary>

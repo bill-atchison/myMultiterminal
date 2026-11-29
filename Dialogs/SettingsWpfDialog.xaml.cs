@@ -334,8 +334,7 @@ namespace MultiTerminal.Dialogs
             WorktreeModeCheck.IsChecked = string.Equals(
                 _settings.GetWorktreeMode(), SettingsService.WorktreeModeOn,
                 StringComparison.OrdinalIgnoreCase);
-            WorktreeFolderDotCheck.IsChecked =
-                _settings.GetWorktreeFolder() == SettingsService.WorktreeFolderDotWorktrees;
+            WorktreeFolderDotCheck.IsChecked = _settings.UseDotWorktrees();
 
             // Claude commands
             _commands = _settings.GetClaudeCommands();

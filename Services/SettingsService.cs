@@ -328,6 +328,9 @@ namespace MultiTerminal.Services
                 ? WorktreeFolderDotWorktrees
                 : WorktreeFolderClaudeWorktrees;
 
+        /// <summary>True when new task worktrees go under <c>&lt;repo&gt;\.worktrees</c> (see <see cref="GetWorktreeFolder"/>).</summary>
+        public bool UseDotWorktrees() => GetWorktreeFolder() == WorktreeFolderDotWorktrees;
+
         /// <summary>Sets the worktree folder; anything but DotWorktrees stores ClaudeWorktrees.</summary>
         public void SetWorktreeFolder(string folder)
             => Set(WorktreeFolderKey,
