@@ -674,7 +674,7 @@ namespace MultiTerminal.Services
                 string excludePath = Path.GetFullPath(pathOut.Trim());
                 Directory.CreateDirectory(Path.GetDirectoryName(excludePath));
                 string existing = File.Exists(excludePath) ? File.ReadAllText(excludePath) : "";
-                string prefix = existing.Length > 0 && !existing.EndsWith("\n", StringComparison.Ordinal) ? Environment.NewLine : "";
+                string prefix = existing.Length > 0 && !existing.EndsWith('\n') ? Environment.NewLine : "";
                 File.AppendAllText(excludePath, prefix + "/" + WorktreeLayout.DotWorktreesFolder + "/" + Environment.NewLine);
 #pragma warning restore CA3003
             }
