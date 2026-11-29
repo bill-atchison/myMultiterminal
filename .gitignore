@@ -107,3 +107,6 @@ docs/presence/secrets.yaml
 
 # Scratch CLI changelog research notes (underscore prefix convention; tracked cc-changelog-*.md are kept)
 CLI Research/_changelog_*.md
+
+# Local Release build mirror (SharedStagedPath) on this machine
+/mt-staged/
