@@ -594,7 +594,15 @@ namespace MultiTerminal.MCPServer.Services
                         if (exactNames.Contains(name))
                             return true;
                         var match = prefixes.FirstOrDefault(p => name.Length > p.Prefix.Length && name.StartsWith(p.Prefix, StringComparison.OrdinalIgnoreCase));
-                        return match.Prefix != null && WorktreeMayExist(match.Parent, name.Substring(match.Prefix.Length));
+                        if (match.Prefix == null)
+                            return false;
+                        var rest = name.Substring(match.Prefix.Length);
+                        // Another tool's .worktrees folder is dropped HERE, not only at cwd validation: its
+                        // transcripts would otherwise use up List's read budget and hide this project's
+                        // older sessions (task af1ac695, cross-model review).
+                        if (IsDotWorktreesParent(match.Parent) && !MayNameMtWorktree(rest))
+                            return false;
+                        return WorktreeMayExist(match.Parent, rest);
                     })
                     .ToList();
                 listedAll = true;
@@ -605,6 +613,22 @@ namespace MultiTerminal.MCPServer.Services
                 Debug.WriteLine($"[SessionCatalog] cannot enumerate {_claudeProjectsRoot}: {ex.Message}");
                 return Array.Empty<string>();
             }
+        }
+
+        private static bool IsDotWorktreesParent(string worktreesParent) =>
+            string.Equals(Path.GetFileName(worktreesParent), WorktreeLayout.DotWorktreesFolder, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Whether an encoded folder-name rest (after <c>&lt;root&gt;\.worktrees\</c>) can be an MT worktree id or
+        /// a folder inside one: 8 hex characters, then the end or a '-' (both encodings turn '\' and the id's
+        /// <c>--</c> into dashes). Conservative: anything an MT id could encode to passes, so
+        /// <see cref="ValidateResumeCwd"/> stays the final check.
+        /// </summary>
+        internal static bool MayNameMtWorktree(string encodedRest)
+        {
+            if (encodedRest == null || encodedRest.Length < 8 || !encodedRest.Take(8).All(Uri.IsHexDigit))
+                return false;
+            return encodedRest.Length == 8 || encodedRest[8] == '-';
         }
 
         /// <summary>
@@ -652,7 +676,8 @@ namespace MultiTerminal.MCPServer.Services
             (worktreeDirs ?? Enumerable.Empty<string>()).Where(d => NamesFolder(d, folderName)).ToList();
 
         /// <summary>
-        /// Every directory one level under <c>&lt;base&gt;\.claude\worktrees</c>, for the project root and
+        /// Every directory one level under <c>&lt;base&gt;\.claude\worktrees</c> and <c>&lt;base&gt;\.worktrees</c>
+        /// (all of them, not only MT ids: another tool's folder that encodes alike must still count as a collision), for the project root and
         /// the worktree base (both from the database or <see cref="FindRepoRoot"/>, never a transcript).
         /// Listed once per <see cref="List"/> / <see cref="TryGetEntry"/>. Null when a listing failed or
         /// passed <see cref="MaxWorktreeDirs"/>: the caller then cannot rule out a collision.
@@ -662,21 +687,24 @@ namespace MultiTerminal.MCPServer.Services
             var dirs = new List<string>();
             foreach (var b in worktreeBase == null ? new[] { root } : new[] { root, worktreeBase })
             {
-                var container = Path.Combine(b, ".claude", "worktrees");
-                try
+                foreach (var rel in WorktreeLayout.RepoRelativeParents)
                 {
-                    if (!Directory.Exists(container))
-                        continue;
-                    var found = Directory.EnumerateDirectories(container, "*", SearchOption.TopDirectoryOnly)
-                        .Take(MaxWorktreeDirs + 1).ToList();
-                    if (found.Count > MaxWorktreeDirs)
+                    var container = Path.Combine(b, rel);
+                    try
+                    {
+                        if (!Directory.Exists(container))
+                            continue;
+                        var found = Directory.EnumerateDirectories(container, "*", SearchOption.TopDirectoryOnly)
+                            .Take(MaxWorktreeDirs + 1).ToList();
+                        if (found.Count > MaxWorktreeDirs)
+                            return null;
+                        dirs.AddRange(found);
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.WriteLine($"[SessionCatalog] cannot list worktrees under {container}: {ex.Message}");
                         return null;
-                    dirs.AddRange(found);
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"[SessionCatalog] cannot list worktrees under {b}: {ex.Message}");
-                    return null;
+                    }
                 }
             }
             return dirs;
@@ -821,10 +849,10 @@ namespace MultiTerminal.MCPServer.Services
                 {
                     if (!TryCanonicalLocalPath(b, out var baseDir) || !IsUnderWorktrees(baseDir, valid))
                         continue;
-                    var id = GetWorktreeId(baseDir, valid);
+                    var id = GetWorktreeId(baseDir, valid, out var parentRel);
                     if (id == null)
                         continue;
-                    var wt = ValidateResumeCwd(root, Path.Combine(baseDir, ".claude", "worktrees", id), worktreeBase);
+                    var wt = ValidateResumeCwd(root, Path.Combine(baseDir, parentRel, id), worktreeBase);
                     if (wt != null && !string.Equals(wt, valid, StringComparison.OrdinalIgnoreCase) && EncodesToFolder(wt))
                         return wt;
                 }
@@ -1001,8 +1029,13 @@ namespace MultiTerminal.MCPServer.Services
                 && path.IndexOf(':', 2) < 0 && path.IndexOf('\0', StringComparison.Ordinal) < 0;
         }
 
-        private static string GetWorktreeId(string root, string cwd)
+        private static string GetWorktreeId(string root, string cwd) => GetWorktreeId(root, cwd, out _);
+
+        // Also gives the worktree parent the id was found under (.claude\worktrees or .worktrees), so a caller
+        // rebuilding the worktree root uses the cwd's own layout.
+        private static string GetWorktreeId(string root, string cwd, out string parentRel)
         {
+            parentRel = null;
             string full;
             try
             {
@@ -1019,7 +1052,10 @@ namespace MultiTerminal.MCPServer.Services
                 if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     continue;
                 var id = full.Substring(prefix.Length).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-                return string.IsNullOrWhiteSpace(id) || !IsWorktreeSegment(rel, id) ? null : id;
+                if (string.IsNullOrWhiteSpace(id) || !IsWorktreeSegment(rel, id))
+                    return null;
+                parentRel = rel;
+                return id;
             }
             return null;
         }

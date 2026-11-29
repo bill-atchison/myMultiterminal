@@ -191,6 +191,39 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public void DotWorktrees_folders_of_another_tool_do_not_use_up_the_read_budget()
+        {
+            // Task af1ac695 (pipeline Run 1, cross-model review): another tool's transcripts used to be read
+            // and rejected one by one, so enough newer ones used up List's read budget (max * ReadBudgetFactor)
+            // before this project's older session was reached. They are now skipped before any read.
+            var otherDir = Directory.CreateDirectory(Path.Combine(_projectRoot, ".worktrees", "feature-x")).FullName;
+            var otherFolder = Directory.CreateDirectory(Path.Combine(_projectsRoot, SessionCatalog.EncodeProjectPath(otherDir))).FullName;
+            var foreign = 15 * SessionCatalog.ReadBudgetFactor + 5;
+            for (var i = 0; i < foreign; i++)
+                Write(otherFolder, Now.AddMinutes(-i - 1), User("start", otherDir), Assistant("other tool", otherDir));
+            var mine = Write(_rootFolder, Now.AddDays(-1), User("start", _projectRoot), Assistant("mine", _projectRoot));
+
+            var entry = Assert.Single(List());
+            Assert.Equal(mine, entry.SessionId);
+        }
+
+        [Theory]
+        [InlineData("abcd1234", true)]
+        [InlineData("ABCD1234", true)]
+        [InlineData("abcd1234--helper", true)]
+        [InlineData("abcd1234-tests", true)]
+        [InlineData("feature-x", false)]
+        [InlineData("abcd123", false)]
+        [InlineData("abcd123g", false)]
+        [InlineData("abcd12345", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void MayNameMtWorktree_keeps_every_encoding_an_MT_id_can_produce(string encodedRest, bool expected)
+        {
+            Assert.Equal(expected, SessionCatalog.MayNameMtWorktree(encodedRest));
+        }
+
+        [Fact]
         public void Session_that_only_cd_ed_into_a_worktree_resumes_from_the_folder_it_is_stored_under()
         {
             // Real shape (PM transcript 99fede3b): stored in the ROOT folder, last cwd is a subdir of a

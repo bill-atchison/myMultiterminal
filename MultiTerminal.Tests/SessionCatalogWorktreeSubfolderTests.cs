@@ -89,6 +89,41 @@ namespace MultiTerminal.Tests
             Assert.Null(catalog.LastMissReason);
         }
 
+        // Task af1ac695 (pipeline Run 1, debugger): the derived worktree root used to be rebuilt under
+        // .claude\worktrees whatever layout the cwd was in, so the opt-in .worktrees\<id> case was dropped.
+        [Fact]
+        public void Only_dot_worktrees_subfolder_cwds_resolve_to_the_worktree_root()
+        {
+            var root = NewProject("ClarionClone");
+            var wt = Path.Combine(root, ".worktrees", "aea1b65e");
+            var sub = Path.Combine(wt, "tests", "ClarionClone.Tests");
+            Directory.CreateDirectory(sub);
+            var id = WriteSession(wt, sub, sub, sub);
+
+            var entry = Assert.Single(Catalog().List(root, new HashSet<string>(), Now));
+            Assert.Equal(id, entry.SessionId);
+            Assert.Equal(wt, entry.Cwd, ignoreCase: true);
+            Assert.Equal("aea1b65e", entry.WorktreeId);
+        }
+
+        // Task af1ac695 (pipeline Run 1, debugger): the same-folder guard listed only .claude\worktrees, so
+        // two .worktrees names that encode alike were never refused.
+        [Fact]
+        public void A_subfolder_cwd_in_a_dot_worktrees_folder_two_worktrees_share_is_refused()
+        {
+            var root = NewProject("ClarionClone");
+            var dash = Path.Combine(root, ".worktrees", "abcd1234--a-b");
+            var sub = Path.Combine(dash, "tests");
+            Directory.CreateDirectory(sub);
+            Directory.CreateDirectory(Path.Combine(root, ".worktrees", "abcd1234--a.b"));
+            var id = WriteSession(dash, sub, sub);
+
+            var catalog = Catalog();
+            Assert.Empty(catalog.List(root, new HashSet<string>(), Now));
+            Assert.Null(catalog.TryGetEntry(root, id, new HashSet<string>(), Now));
+            Assert.Equal(SessionCatalog.AmbiguousWorktreeReason, catalog.LastMissReason);
+        }
+
         [Fact]
         public void A_subfolder_of_a_different_worktree_is_not_used()
         {
