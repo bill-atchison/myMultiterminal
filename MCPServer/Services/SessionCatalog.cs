@@ -48,10 +48,10 @@ namespace MultiTerminal.MCPServer.Services
         // One line, at most 160 chars; null when nothing usable was found.
         public string Summary { get; set; }
 
-        // e.g. "5d94ac91" when Cwd is under <projectRoot>\.claude\worktrees\<id> or \.worktrees\<id> (or the repo root's), else null.
+        // e.g. "5d94ac91" when Cwd is under <projectRoot>\.claude\worktrees\<id> or \.worktrees\<MT id> (or the repo root's), else null.
         public string WorktreeId { get; set; }
 
-        // The git repo root whose .claude\worktrees the cwd may be under, when the project folder is a
+        // The git repo root whose .claude\worktrees or .worktrees the cwd may be under, when the project folder is a
         // subfolder of its repo (ticket 3fd3c9a7), else null. Derived from the project root, never from
         // the transcript; pass it back to SessionCatalog.ValidateResumeCwd when re-checking the cwd.
         public string WorktreeBase { get; set; }
@@ -77,7 +77,7 @@ namespace MultiTerminal.MCPServer.Services
     /// <c>session_lineage</c> table: lineage has no rows for spawned helpers and keeps a stale
     /// transcript path once a session runs EnterWorktree (Claude Code then MOVES the transcript into
     /// the worktree's folder). So this scans the project root's folder plus every
-    /// <c>&lt;encoded root&gt;--claude-worktrees-*</c> folder.</para>
+    /// <c>&lt;encoded root&gt;--claude-worktrees-*</c> and <c>&lt;encoded root&gt;--worktrees-*</c> folder.</para>
     ///
     /// <para>Transcripts can exceed 100MB, so only a bounded HEAD and TAIL of each file is read.
     /// No database access happens here: the agent-name and summary lookups are injected, which is
@@ -861,10 +861,11 @@ namespace MultiTerminal.MCPServer.Services
         ///
         /// <para>Accepted: a fully-qualified local drive path (<c>X:\...</c>), canonicalised with
         /// <see cref="Path.GetFullPath(string)"/>, that is exactly the project root or lies at or below
-        /// <c>&lt;root&gt;\.claude\worktrees\&lt;one segment&gt;</c> or <c>&lt;root&gt;\.worktrees\&lt;one segment&gt;</c>
+        /// <c>&lt;root&gt;\.claude\worktrees\&lt;one segment&gt;</c> or <c>&lt;root&gt;\.worktrees\&lt;an MT worktree id&gt;</c>
         /// (a session may have started in a subfolder of its worktree). Rejected: UNC (<c>\\host\share</c>), device paths (<c>\\?\</c>,
         /// <c>\\.\</c>), relative and drive-relative (<c>C:foo</c>) paths, any ':' past the drive
-        /// (alternate data streams), <c>&lt;root&gt;\.claude\worktrees</c> itself, and everything else
+        /// (alternate data streams), <c>&lt;root&gt;\.claude\worktrees</c> and <c>&lt;root&gt;\.worktrees</c> themselves, a
+        /// <c>.worktrees</c> child that is not an MT id (another tool's worktree, task af1ac695), and everything else
         /// under or outside the root. Comparison is ordinal-ignore-case on the canonical forms, with a
         /// separator guard so <c>C:\proj2</c> is not "under" <c>C:\proj</c>.</para>
         ///
@@ -873,7 +874,7 @@ namespace MultiTerminal.MCPServer.Services
         /// can already run code as this user. Chasing one would mean filesystem calls on an unvalidated
         /// target, which is what this method exists to prevent.</para>
         /// <para>Ticket 3fd3c9a7: <paramref name="repoRoot"/> (the entry's <see cref="SessionCatalogEntry.WorktreeBase"/>)
-        /// also admits <c>&lt;repoRoot&gt;\.claude\worktrees\&lt;one segment&gt;</c>, for a project registered at
+        /// also admits <c>&lt;repoRoot&gt;\.claude\worktrees\&lt;one segment&gt;</c> (and <c>.worktrees\&lt;an MT id&gt;</c>), for a project registered at
         /// a subfolder of its repo, whose worktrees live at the repo root. Used only when it is a local
         /// drive path that is a strict ancestor of the project root and not a drive root; anything else
         /// is ignored, never widened.</para>
@@ -939,18 +940,26 @@ namespace MultiTerminal.MCPServer.Services
             return string.Equals(first, r, StringComparison.OrdinalIgnoreCase);
         }
 
-        // dir is at or below <baseDir>\.claude\worktrees\<one non-empty segment> or the same under <baseDir>\.worktrees\.
+        // dir is at or below <baseDir>\.claude\worktrees\<one non-empty segment>, or <baseDir>\.worktrees\<an MT worktree id>.
         private static bool IsUnderWorktrees(string baseDir, string dir)
         {
             foreach (var rel in WorktreeLayout.RepoRelativeParents)
             {
                 var worktrees = baseDir.TrimEnd('\\') + "\\" + rel + "\\";
                 if (dir.StartsWith(worktrees, StringComparison.OrdinalIgnoreCase)
-                    && dir.Substring(worktrees.Length).Split('\\')[0].Length > 0)
+                    && IsWorktreeSegment(rel, dir.Substring(worktrees.Length).Split('\\')[0]))
                     return true;
             }
             return false;
         }
+
+        // .claude\worktrees is MT's own folder, so any child counts. A repo may already use .worktrees for
+        // other tools' worktrees (task af1ac695: myScreenpipe's .worktrees\<branch>), so there only an MT
+        // id counts; otherwise those sessions would be listed and resumable as this project's.
+        private static bool IsWorktreeSegment(string rel, string segment) =>
+            string.Equals(rel, WorktreeLayout.DotWorktreesFolder, StringComparison.OrdinalIgnoreCase)
+                ? WorktreeLayout.IsWorktreeIdSegment(segment)
+                : segment.Length > 0;
 
         /// <summary>
         /// A fully-qualified local drive path, canonicalised and without a trailing separator (a drive
@@ -1010,7 +1019,7 @@ namespace MultiTerminal.MCPServer.Services
                 if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                     continue;
                 var id = full.Substring(prefix.Length).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)[0];
-                return string.IsNullOrWhiteSpace(id) ? null : id;
+                return string.IsNullOrWhiteSpace(id) || !IsWorktreeSegment(rel, id) ? null : id;
             }
             return null;
         }

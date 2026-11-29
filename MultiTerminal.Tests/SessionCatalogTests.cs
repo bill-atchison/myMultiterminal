@@ -179,6 +179,18 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public void DotWorktrees_folder_of_another_tool_is_not_listed()
+        {
+            // Task af1ac695: a repo may keep other tools' worktrees in .worktrees (myScreenpipe's
+            // .worktrees\<branch>). Their sessions are not this project's and must not be offered.
+            var otherDir = Directory.CreateDirectory(Path.Combine(_projectRoot, ".worktrees", "feature-x")).FullName;
+            var otherFolder = Directory.CreateDirectory(Path.Combine(_projectsRoot, SessionCatalog.EncodeProjectPath(otherDir))).FullName;
+            Write(otherFolder, Now.AddHours(-1), User("start", otherDir), Assistant("in the other worktree", otherDir));
+
+            Assert.Empty(List());
+        }
+
+        [Fact]
         public void Session_that_only_cd_ed_into_a_worktree_resumes_from_the_folder_it_is_stored_under()
         {
             // Real shape (PM transcript 99fede3b): stored in the ROOT folder, last cwd is a subdir of a
@@ -420,6 +432,14 @@ namespace MultiTerminal.Tests
         [InlineData(@"C:\proj\.claude\worktrees\abcd1234\Docking", @"C:\proj\.claude\worktrees\abcd1234\Docking")]
         [InlineData(@"C:\proj\.worktrees\abcd1234", @"C:\proj\.worktrees\abcd1234")]
         [InlineData(@"C:\proj\.worktrees\abcd1234\Docking", @"C:\proj\.worktrees\abcd1234\Docking")]
+        [InlineData(@"C:\proj\.worktrees\abcd1234--helper", @"C:\proj\.worktrees\abcd1234--helper")]
+        // task af1ac695: any .claude\worktrees child still counts (MT's own folder), but under .worktrees only
+        // an MT id does, because other tools keep their worktrees there
+        [InlineData(@"C:\proj\.claude\worktrees\feature-x", @"C:\proj\.claude\worktrees\feature-x")]
+        [InlineData(@"C:\proj\.worktrees\feature-x", null)]
+        [InlineData(@"C:\proj\.worktrees\feature-x\src", null)]
+        [InlineData(@"C:\proj\.worktrees\abcd123", null)]
+        [InlineData(@"C:\proj\.worktrees\abcd123g", null)]
         // rejected: UNC, device paths, relative, drive-relative, ADS
         [InlineData(@"\\evilhost\share", null)]
         [InlineData(@"\\evilhost\share\proj", null)]
