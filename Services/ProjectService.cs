@@ -223,7 +223,73 @@ namespace MultiTerminal.Services
             // Upsert into SQLite (SQLite is now the authoritative registry)
             _projectDb.SaveRichProject(project);
 
+            // Off the caller's thread: SaveProject runs on the UI thread, and git can be slow. Only
+            // inside a git checkout, so a plain folder never gets a git process sitting in it.
+            if (IsInsideGitCheckout(project.Path))
+                _ = ExcludeUntrackedProjectFileAsync(project.Path);
+
             ProjectUpdated?.Invoke(this, new ProjectEventArgs(project));
+        }
+
+        private static readonly System.Threading.SemaphoreSlim ExcludeLock = new(1, 1);
+
+        /// <summary>A <c>.git</c> folder or file (linked worktree) at or above <paramref name="path"/>.</summary>
+        internal static bool IsInsideGitCheckout(string path)
+        {
+            for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
+            {
+                string git = Path.Combine(dir.FullName, ".git");
+                if (Directory.Exists(git) || File.Exists(git)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Adds the project's <c>.claude/project.json</c> to the repo's <c>info/exclude</c> when git
+        /// reports it untracked and not ignored (ticket 7ba66d37). An untracked project.json makes
+        /// <c>git status</c> dirty, and the agent rules then refuse to move an agent into its task
+        /// worktree. info/exclude, not .gitignore, so MT never dirties a tracked file; a committed
+        /// or already ignored file, or a folder outside git, is left alone. Never throws.
+        /// </summary>
+        internal static async System.Threading.Tasks.Task ExcludeUntrackedProjectFileAsync(string projectPath)
+        {
+            await ExcludeLock.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                // Lists the file (repo-relative) only if it is untracked and not ignored; exits
+                // non-zero outside a git repo.
+                var (exit, untracked, _) = await GitExec.RunAsync(projectPath, 10000,
+                    "ls-files", "--others", "--exclude-standard", "--full-name", "--", ".claude/project.json").ConfigureAwait(false);
+                string relPath = untracked?.Trim();
+                if (exit != 0 || string.IsNullOrEmpty(relPath)) return;
+
+                var (pathExit, pathOut, pathErr) = await GitExec.RunAsync(projectPath, 10000,
+                    "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").ConfigureAwait(false);
+                if (pathExit != 0 || string.IsNullOrWhiteSpace(pathOut))
+                {
+                    System.Diagnostics.Debug.WriteLine($"[ProjectService] could not find info/exclude for '{projectPath}': {pathErr?.Trim()}");
+                    return;
+                }
+
+                // CA3003: the path is git's own answer for this repo's admin dir, not user input.
+#pragma warning disable CA3003
+                string excludePath = Path.GetFullPath(pathOut.Trim());
+                Directory.CreateDirectory(Path.GetDirectoryName(excludePath));
+                string existing = File.Exists(excludePath) ? File.ReadAllText(excludePath) : "";
+                string prefix = existing.Length > 0 && !existing.EndsWith('\n') ? Environment.NewLine : "";
+                // ponytail: a folder name holding a glob character ([, *, ?) is written unescaped and may
+                // match more or nothing; escape with '\' if such a project ever turns up.
+                File.AppendAllText(excludePath, prefix + "/" + relPath + Environment.NewLine);
+#pragma warning restore CA3003
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[ProjectService] could not exclude project.json in '{projectPath}': {ex.Message}");
+            }
+            finally
+            {
+                ExcludeLock.Release();
+            }
         }
 
         /// <summary>
