@@ -321,6 +321,26 @@ namespace MultiTerminal.Terminal
         public bool QuietStart { get; set; }
 
         /// <summary>
+        /// The model for subagents that name none (ticket b0d2f090), set by the owner BEFORE
+        /// <see cref="Start"/> from <see cref="Services.ClaudeModelLaunchPolicy"/>'s decision. Emitted as
+        /// <c>CLAUDE_CODE_SUBAGENT_MODEL</c> beside the Claude profile prologue. Null clears the variable.
+        /// </summary>
+        public string SubagentModel { get; set; }
+
+        /// <summary>
+        /// The <c>CLAUDE_CODE_SUBAGENT_MODEL</c> assignment. For null or a name the allow-pattern rejects (the
+        /// value is spliced into a PowerShell line, so nothing else may reach it) it is the <c>$null</c> clear
+        /// form, like <see cref="BuildQuietStartEnvAssignment"/>: MT's own environment is inherited, so a value
+        /// the Owner set at User scope would otherwise leak into a launch that decided on none.
+        /// Separate from <see cref="BuildClaudeEnvSetup"/> on purpose: that helper is not given the launch
+        /// command (invariant 6 in claude-profiles.md), and this one is not given it either.
+        /// </summary>
+        internal static string BuildSubagentModelAssignment(string model) =>
+            Services.ClaudeModelLaunchPolicy.IsValidModelName(model)
+                ? $"$env:CLAUDE_CODE_SUBAGENT_MODEL = '{model}'; "
+                : "$env:CLAUDE_CODE_SUBAGENT_MODEL = $null; ";
+
+        /// <summary>
         /// The <c>MULTITERMINAL_QUIET_START</c> assignment: <c>'true'</c> for a quiet start, otherwise the
         /// <c>$null</c> clear form, so a shell started inside a quiet terminal (or an MT launched from
         /// one) can never pass the flag on to a terminal that is not quiet.
@@ -376,6 +396,46 @@ namespace MultiTerminal.Terminal
             string safeName = terminalName.Replace("'", "''");
             int claudeTokenEnd = autoRunCommand.IndexOf("claude", StringComparison.Ordinal) + "claude".Length;
             return autoRunCommand.Insert(claudeTokenEnd, $" -n '{safeName}'");
+        }
+
+        /// <summary>
+        /// Adds a bare <c>--remote-control</c> right after the <c>claude</c> token when <paramref name="enabled"/>
+        /// (ticket d096464f, the "Remote Control for every Claude terminal" setting). Returns the command
+        /// unchanged when disabled, when it is not a Claude launch (Codex, a plain shell), or when it already
+        /// asks for Remote Control.
+        /// <para>BARE, NOT <c>--remote-control '&lt;name&gt;'</c>: the remote session's title comes from
+        /// <c>-n</c>, which <see cref="ApplySessionName"/> adds in front of this flag, so the terminal's name is
+        /// stated once and cannot drift. The flag takes an OPTIONAL name, so whatever follows it must not be a
+        /// bare word it would swallow as one. When the code was written (review of ticket d096464f), every
+        /// builder of a Claude launch (LaunchCommandBuilder, OracleService.BuildAutoRunCommand, the Claude
+        /// Commands setting) followed <c>claude</c> with a <c>-</c> flag; no test feeds their output through
+        /// here, so a new builder must keep that true. A command starting with a bare word gets the flag at
+        /// the end instead. Not handled, as in <see cref="ApplySessionName"/>: a <c>;</c> or <c>--rc</c>
+        /// inside a quoted argument of a hand-written command.</para>
+        /// </summary>
+        internal static string ApplyRemoteControl(string autoRunCommand, bool enabled)
+        {
+            if (!enabled || !IsClaudeLaunch(autoRunCommand))
+                return autoRunCommand;
+
+            if (System.Text.RegularExpressions.Regex.IsMatch(autoRunCommand, @"(^|\s)--(remote-control|rc)(\s|=|;|$)"))
+                return autoRunCommand;
+
+            int claudeTokenEnd = autoRunCommand.IndexOf("claude", StringComparison.Ordinal) + "claude".Length;
+            string rest = autoRunCommand.Substring(claudeTokenEnd);
+            string next = rest.TrimStart();
+
+            // Followed by a bare word (e.g. a hand-written "claude myprompt"): the flag would take it as the
+            // session name. Put the flag at the end of the claude arguments instead, before any "; ...".
+            if (next.Length > 0 && next[0] != '-' && next[0] != ';')
+            {
+                int semicolon = autoRunCommand.IndexOf(';', claudeTokenEnd);
+                return semicolon < 0
+                    ? autoRunCommand.TrimEnd() + " --remote-control"
+                    : autoRunCommand.Insert(semicolon, " --remote-control");
+            }
+
+            return autoRunCommand.Insert(claudeTokenEnd, " --remote-control");
         }
 
         /// <summary>
@@ -654,6 +714,11 @@ namespace MultiTerminal.Terminal
                     ex);
             }
 
+            // The model subagents use when they name none (ticket b0d2f090), beside the profile prologue. Per the
+            // docs it does not reach the built-in Explore and Plan agents, and an agent's own frontmatter or the
+            // Agent tool's model parameter outrank it.
+            envSetup += BuildSubagentModelAssignment(SubagentModel);
+
             string promptFunc = "function prompt { $Host.UI.RawUI.WindowTitle = $PWD.Path; return \\\"PS $($PWD.Path)> \\\" }";
 
             // If autoRunCommand is specified, append it after the prompt function setup
@@ -693,6 +758,17 @@ namespace MultiTerminal.Terminal
                 // Name the Claude session after the agent, so the MT name IS the address peers use
                 // (task 0ff1b520). Applied here because this is the only place holding both the
                 // command and the chosen name — see ApplySessionName for why not LaunchCommandBuilder.
+                // Remote Control (ticket d096464f): when the setting is on, every Claude pane is also reachable
+                // from claude.ai/code and the Claude app. Added first so -n lands in front of it; the remote
+                // session takes its title from -n, so it carries the terminal's name.
+                bool remoteControl = Services.SettingsService.Default.GetRemoteControlAllTerminals();
+                string remoteCommand = ApplyRemoteControl(autoRunCommand, remoteControl);
+                if (!string.Equals(remoteCommand, autoRunCommand, StringComparison.Ordinal))
+                {
+                    DebugLogService?.Trace("ConPtyTerminal", "Remote Control on for this Claude session (setting)");
+                }
+
+                autoRunCommand = remoteCommand;
                 string namedCommand = ApplySessionName(autoRunCommand, terminalName);
                 if (!string.Equals(namedCommand, autoRunCommand, StringComparison.Ordinal))
                 {

@@ -24,6 +24,9 @@ node_modules/
 # Build-staged MCP server for the installer (git-sourced index.js + npm-installed
 # deps, populated by the StageMcpForInstaller csproj target; ticket ec97c446)
 installer/mcp-dist/
+# Installer build output: the compiled setup .exe and the plugin marketplace staged
+# from GitHub by build-installer.ps1 (task 4dc459e4)
+installer/Output/
 
 # Sensitive files
 .mcp.json
@@ -106,3 +109,6 @@ docs/presence/secrets.yaml
 
 # Scratch CLI changelog research notes (underscore prefix convention; tracked cc-changelog-*.md are kept)
 CLI Research/_changelog_*.md
+
+# Local Release build mirror (SharedStagedPath) on this machine
+/mt-staged/

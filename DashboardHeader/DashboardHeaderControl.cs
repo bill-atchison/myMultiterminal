@@ -64,6 +64,7 @@ namespace MultiTerminal.DashboardHeader
         public event Action DashboardReady;
 
         /// <summary>The projects the Launch Project picker lists, and the current project's id.</summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public Func<(IReadOnlyList<HeaderProjectItem> Projects, string CurrentProjectId)> ProjectListProvider { get; set; }
 
         public DashboardHeaderControl()
@@ -422,7 +423,8 @@ namespace MultiTerminal.DashboardHeader
                     name = p.Name,
                     path = p.Path,
                     icon = p.Icon,
-                    iconColor = p.IconColor,
+                    iconGlyph = Services.ProjectIcon.Glyph(p.Icon),
+                    iconColor = Services.ProjectIcon.SafeColor(p.IconColor),
                     isPinned = p.IsPinned,
                     status = p.Status,
                     lastOpenedAt = p.LastOpenedAt == default ? null : p.LastOpenedAt.ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture),

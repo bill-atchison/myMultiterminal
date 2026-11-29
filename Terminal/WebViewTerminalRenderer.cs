@@ -103,6 +103,7 @@ namespace MultiTerminal.Terminal
         /// Debug log sink, wired by the owning TerminalControl. Null until wired, so all
         /// call sites use the null-conditional.
         /// </summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public DebugLogService DebugLogService { get; set; }
 
         /// <summary>
@@ -890,6 +891,90 @@ namespace MultiTerminal.Terminal
             if (_isInitialized && _webView?.CoreWebView2 != null)
             {
                 _webView.CoreWebView2.PostWebMessageAsString("focus:");
+            }
+        }
+
+        /// <summary>
+        /// The text of the screen rows from <paramref name="rowsAbove"/> above the cursor down to the cursor
+        /// row (xterm.js buffer, trailing spaces trimmed), joined by newlines; null when the page is not
+        /// ready or the read fails (ticket 354f1efa). UI thread.
+        /// </summary>
+        public async System.Threading.Tasks.Task<string> ReadRowsNearCursorAsync(int rowsAbove)
+        {
+            if (!_isInitialized || _webView?.CoreWebView2 == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                int rows = Math.Clamp(rowsAbove, 0, 200);
+                string json = await _webView.CoreWebView2.ExecuteScriptAsync(
+                    "window.terminalReadNearCursor ? window.terminalReadNearCursor(" + rows.ToString(System.Globalization.CultureInfo.InvariantCulture) + ") : null");
+                if (string.IsNullOrEmpty(json) || json == "null")
+                {
+                    return null;
+                }
+
+                return System.Text.Json.JsonSerializer.Deserialize<string>(json);
+            }
+            catch (Exception ex)
+            {
+                DebugLogService?.Trace("WebViewTerminalRenderer", $"ReadRowsNearCursorAsync failed: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The page's count of keystrokes and pastes a person sent (<c>terminalInputEpoch</c>; terminal reports
+        /// and MT's own typing are not counted), or null when the page cannot be asked (ticket 354f1efa).
+        /// </summary>
+        public async System.Threading.Tasks.Task<long?> ReadInputEpochAsync()
+        {
+            if (!_isInitialized || _webView?.CoreWebView2 == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                string json = await _webView.CoreWebView2.ExecuteScriptAsync("window.terminalInputEpoch ? window.terminalInputEpoch() : null");
+                return long.TryParse(json, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long epoch) ? epoch : null;
+            }
+            catch (Exception ex)
+            {
+                DebugLogService?.Trace("WebViewTerminalRenderer", $"ReadInputEpochAsync failed: {ex.Message}");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Sends a CR only if the page's input count still equals <paramref name="epoch"/>, checked and sent in one
+        /// step in the page (<c>terminalSendEnterIfNoInputSince</c>), so no keystroke can come between them
+        /// (ticket 354f1efa). True sent, false withheld, null when the page cannot be asked.
+        /// </summary>
+        public async System.Threading.Tasks.Task<bool?> SendEnterIfNoInputSinceAsync(long epoch)
+        {
+            if (!_isInitialized || _webView?.CoreWebView2 == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                string json = await _webView.CoreWebView2.ExecuteScriptAsync(
+                    "window.terminalSendEnterIfNoInputSince ? window.terminalSendEnterIfNoInputSince(" + epoch.ToString(System.Globalization.CultureInfo.InvariantCulture) + ") : null");
+                return json switch
+                {
+                    "true" => true,
+                    "false" => false,
+                    _ => null,
+                };
+            }
+            catch (Exception ex)
+            {
+                DebugLogService?.Trace("WebViewTerminalRenderer", $"SendEnterIfNoInputSinceAsync failed: {ex.Message}");
+                return null;
             }
         }
 
