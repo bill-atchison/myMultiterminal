@@ -657,7 +657,7 @@ namespace MultiTerminal.MCPServer.Services
         internal const string AmbiguousWorktreeReason =
             "its worktree folder name matches more than one worktree, so the right one cannot be told apart";
 
-        /// <summary>Most worktree folders listed per base before the listing counts as unknown.</summary>
+        /// <summary>Most worktree folders listed per worktree parent (.claude\worktrees or .worktrees) of each base before the listing counts as unknown.</summary>
         internal const int MaxWorktreeDirs = 4096;
 
         // Whether a directory's path, in either Claude Code encoding, is the transcript folder's name.
