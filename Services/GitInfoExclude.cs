@@ -17,8 +17,11 @@ namespace MultiTerminal.Services
 
         /// <summary>
         /// Appends <paramref name="line"/> unless the file already holds it. Caller holds <see cref="Lock"/>.
-        /// Throws, writing nothing, for a path that is not <c>...\info\exclude</c> or whose file or <c>info</c>
-        /// folder is a link (ticket 1c8c12da): a crafted repo's git dir must not get MT to append elsewhere.
+        /// Throws, writing nothing, for a path that is not <c>...\info\exclude</c> or whose <c>info</c> folder or
+        /// <c>exclude</c> file is a symlink or junction (ticket 1c8c12da), so a crafted git dir cannot point the
+        /// append at another file. A link above <c>info</c> is not checked: git has validated that folder as a
+        /// git dir. ponytail: a deliberately linked info/exclude (dotfile setups) is refused too; that repo's
+        /// project.json then stays untracked, logged only. Surface it like WorktreeManager if that ever bites.
         /// </summary>
         public static void AppendLineIfMissing(string excludePath, string line)
         {
