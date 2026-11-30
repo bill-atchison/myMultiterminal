@@ -7701,24 +7701,33 @@ namespace MultiTerminal.MCPServer.Services
             try
             {
                 _taskDb.SaveInboxMessage(message);
-
-                // Raise event for UI updates
-                RaiseSafe(InboxUpdated, new InboxUpdatedEventArgs
-                {
-                    UserId = userId,
-                    Message = message,
-                    UnreadCount = _taskDb.GetInboxUnreadCount(userId)
-                });
-
-                DebugLogService?.Info("MessageBroker", $"Inbox notification created: {type} for {userId} on task {taskId}");
-
-                return new CreateInboxMessageResult { Success = true, MessageId = message.Id };
             }
             catch (Exception ex)
             {
                 DebugLogService?.Error("MessageBroker", $"Failed to create inbox notification: {ex.Message}");
                 return new CreateInboxMessageResult { Success = false, Error = ex.Message };
             }
+
+            // Success means the message is stored. A failure after that (the unread count, the UI event)
+            // is logged, not returned: a caller told "not saved" would treat a visible message as missing
+            // (ticket 83787aab, pipeline Run 2: Codex; the spawn_failed correction skips such a recipient).
+            try
+            {
+                RaiseSafe(InboxUpdated, new InboxUpdatedEventArgs
+                {
+                    UserId = userId,
+                    Message = message,
+                    UnreadCount = _taskDb.GetInboxUnreadCount(userId)
+                });
+            }
+            catch (Exception ex)
+            {
+                DebugLogService?.Warning("MessageBroker", $"Inbox notification {type} for {userId} was saved, but the inbox update event failed: {ex.Message}");
+            }
+
+            DebugLogService?.Info("MessageBroker", $"Inbox notification created: {type} for {userId} on task {taskId}");
+
+            return new CreateInboxMessageResult { Success = true, MessageId = message.Id };
         }
 
         /// <summary>

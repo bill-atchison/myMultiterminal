@@ -506,6 +506,21 @@ namespace MultiTerminal.Controls
         }
     }
 
+    /// <summary>
+    /// The args of a <c>ClaudeCodeDetected</c> raised by a late session start rather than a matched banner
+    /// (ticket 83787aab). A handler must not treat it as a fresh startup: the session may already have
+    /// begun a turn some other way (a paste, an injected or a channel message), so MainForm types only for
+    /// a spawned helper whose job is still uncollected.
+    /// </summary>
+    public sealed class LateSessionStartEventArgs : EventArgs
+    {
+        public static readonly LateSessionStartEventArgs Instance = new LateSessionStartEventArgs();
+
+        private LateSessionStartEventArgs()
+        {
+        }
+    }
+
     /// <summary>What one chunk of output completed. Every member is empty when nothing happened.</summary>
     internal sealed class StartupScan
     {

@@ -2972,25 +2972,29 @@ namespace MultiTerminal
             // The give-up report holds this lock while it claims and writes (ticket 83787aab). The job is
             // already marked collected, so once this lock is held the report either finished (the flag
             // is set and its recipients are recorded) or will now find the job collected and not run.
+            bool late;
+            IReadOnlyCollection<string> reached = null;
             lock (entry)
             {
-                if (entry.GiveUpReported)
-                {
-                    _debugLogService?.Warning("MainForm", $"Initial prompt for {entry.AgentName} was collected LATE, {seconds:F1}s after the spawn and after spawn_failed was already sent to {entry.SpawnerName}. The helper has its job; that report is now wrong.");
+                late = entry.GiveUpReported;
+                if (late)
+                    _spawnFailedRecipients.TryRemove(entry.DocId, out reached);
+            }
 
-                    // Correct the report where it was read. A helper held at Claude Code's folder-trust
-                    // prompt collects after the 120 s report; a spawner that trusts the report and
-                    // re-sends the job gets it done twice. Recipients are the report's, not today's rule.
-                    _spawnFailedRecipients.TryRemove(entry.DocId, out var reached);
-                    WriteSpawnJobInbox(
-                        entry.SpawnerName,
-                        entry.AgentName,
-                        "spawn_job_collected_late",
-                        $"Helper {entry.AgentName} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
-                        + "The earlier spawn_failed notice about it is wrong: do not send the job again.",
-                        reached);
-                    return;
-                }
+            if (late)
+            {
+                _debugLogService?.Warning("MainForm", $"Initial prompt for {entry.AgentName} was collected LATE, {seconds:F1}s after the spawn and after spawn_failed was already sent to {entry.SpawnerName}. The helper has its job; that report is now wrong.");
+
+                // Correct the report where it was read. A helper held at Claude Code's folder-trust prompt
+                // collects after the 120 s report; a spawner that trusts the report and re-sends the job
+                // gets it done twice. Recipients are the report's, not today's rule. The report is already
+                // written (the lock above), so this follows it; it runs off the collecting REST thread so
+                // the helper's get_my_spawn_job does not wait on inbox writes (pipeline Run 2, Codex).
+                string agentName = entry.AgentName, spawnerName = entry.SpawnerName;
+                string summary = $"Helper {agentName} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
+                    + "The earlier spawn_failed notice about it is wrong: do not send the job again.";
+                _ = Task.Run(() => WriteSpawnJobInbox(spawnerName, agentName, "spawn_job_collected_late", summary, reached));
+                return;
             }
 
             _debugLogService?.Info("MainForm", $"Initial prompt for {entry.AgentName} was collected by the helper {seconds:F1}s after the spawn ({entry.JobLength} chars).");
@@ -6951,6 +6955,10 @@ namespace MultiTerminal
                     EventHandler newProjectHandler = null;
                     newProjectHandler = async (s, ev) =>
                     {
+                        // Only a matched banner starts the onboarding; a late session start may already
+                        // have a turn running (ticket 83787aab).
+                        if (ev is LateSessionStartEventArgs) return;
+
                         sourceDoc.ClaudeCodeDetected -= newProjectHandler;
 
                         // Give Claude Code time to settle until the prompt is ready. This launch is a quiet
@@ -8103,6 +8111,37 @@ namespace MultiTerminal
             _tasksPanel?.RefreshProjects();
         }
 
+        /// <summary>
+        /// A pane's Claude session started after its banner window ran out (ticket 83787aab), typically
+        /// a helper whose folder-trust prompt waited more than 2 minutes. Types "initializing..." ONLY for
+        /// a spawned helper whose job is still uncollected, and checks again right before typing. A
+        /// helper's first real turn always collects its job, so a waiting job is MT's evidence that no
+        /// turn has started (a paste, an injected or a channel message would have started one). Any other
+        /// pane gets nothing typed: its session may already be in use (pipeline Run 2, Codex).
+        /// </summary>
+        private async Task StartWaitingHelperAfterLateSessionStartAsync(TerminalDocument doc)
+        {
+            var jobs = _mcpServer?.SpawnService?.Jobs;
+            string docId = doc?.DocId;
+            if (jobs == null || string.IsNullOrEmpty(docId) || !jobs.IsWaiting(docId))
+            {
+                _debugLogService?.Trace("MainForm", $"Late session start in DocId '{docId}': not a spawned helper with a waiting job; nothing typed.");
+                return;
+            }
+
+            // Same settle time as the banner path, then the same check again: a collect in between means
+            // the helper's first turn already began.
+            await Task.Delay(1500);
+            if (!jobs.IsWaiting(docId) || doc.IsDisposed || !doc.IsRendererReady)
+            {
+                _debugLogService?.Info("MainForm", $"Late session start in DocId '{docId}': the job was collected, or the pane went away, before typing; nothing typed.");
+                return;
+            }
+
+            _debugLogService?.Info("MainForm", $"Late session start in DocId '{docId}': its spawn job is still waiting, so typing 'initializing...' to start its first turn.");
+            doc.TypeInput("initializing...", "cr", 20);
+        }
+
         private async void OnClaudeCodeDetected(object sender, EventArgs e)
         {
             // Claude Code was detected running in a terminal
@@ -8116,6 +8155,12 @@ namespace MultiTerminal
 
             // Get the terminal document
             var doc = sender as TerminalDocument;
+
+            if (e is LateSessionStartEventArgs)
+            {
+                await StartWaitingHelperAfterLateSessionStartAsync(doc);
+                return;
+            }
             string workingDir = doc?.GetWorkingDirectory();
 
             // Check if this directory is already registered

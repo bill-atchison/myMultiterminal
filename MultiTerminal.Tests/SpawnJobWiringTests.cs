@@ -133,13 +133,15 @@ namespace MultiTerminal.Tests
             string src = ReadMainFormStripped();
             string body = MethodBody(src, "private void OnSpawnJobCollected(");
 
-            int branch = body.IndexOf("if (entry.GiveUpReported)", StringComparison.Ordinal);
-            Assert.True(branch >= 0, "OnSpawnJobCollected no longer branches on GiveUpReported.");
-            string lateBranch = BraceBody(body, body.IndexOf('{', branch));
-            string rest = body[(branch + lateBranch.Length)..];
+            // The LAST "if (late)": the first is inside the lock and only picks up the recipients.
+            int branch = body.LastIndexOf("if (late)", StringComparison.Ordinal);
+            Assert.True(branch >= 0, "OnSpawnJobCollected no longer has its late branch.");
+            int open = body.IndexOf('{', branch);
+            string lateBranch = BraceBody(body, open);
+            string rest = body[(open + lateBranch.Length)..];
 
-            Assert.Matches(new Regex(@"WriteSpawnJobInbox\([^;]*""spawn_job_collected_late""[^;]*,\s*reached\)", RegexOptions.Singleline), lateBranch);
-            Assert.Matches(new Regex(@"_spawnFailedRecipients\.TryRemove\(entry\.DocId,\s*out var reached\)"), lateBranch);
+            // The correction runs off the collecting thread, to the recipients the report recorded.
+            Assert.Matches(new Regex(@"Task\.Run\(\(\)\s*=>\s*WriteSpawnJobInbox\([^;]*""spawn_job_collected_late""[^;]*,\s*reached\)\)", RegexOptions.Singleline), lateBranch);
             Assert.DoesNotContain("WriteSpawnJobInbox(", rest, StringComparison.Ordinal);
 
             string report = MethodBody(src, "private void ReportUndeliveredSpawnJob(");
@@ -158,7 +160,32 @@ namespace MultiTerminal.Tests
             string src = ReadMainFormStripped();
 
             Assert.Matches(new Regex(@"lock\s*\(\s*entry\s*\)\s*\{\s*if\s*\(\s*!jobs\.TryClaimGiveUpReport\(docId\)\s*\)\s*return;\s*ReportUndeliveredSpawnJob\([^;]*docId\);\s*\}", RegexOptions.Singleline), DeliveryMethodBody());
-            Assert.Matches(new Regex(@"lock\s*\(\s*entry\s*\)\s*\{\s*if\s*\(\s*entry\.GiveUpReported\s*\)"), MethodBody(src, "private void OnSpawnJobCollected("));
+            Assert.Matches(
+                new Regex(@"lock\s*\(\s*entry\s*\)\s*\{\s*late\s*=\s*entry\.GiveUpReported;\s*if\s*\(\s*late\s*\)\s*_spawnFailedRecipients\.TryRemove\(entry\.DocId,\s*out reached\);\s*\}"),
+                MethodBody(src, "private void OnSpawnJobCollected("));
+        }
+
+        /// <summary>
+        /// A late session start (ticket 83787aab) types only for a spawned helper whose job is still
+        /// waiting, checked before AND after the settle delay; the banner path and the /new-project
+        /// onboarding do not handle it (pipeline Run 2, Codex: a late start may follow a turn already begun).
+        /// </summary>
+        [Fact]
+        public void A_late_session_start_types_only_for_a_helper_whose_job_is_still_waiting()
+        {
+            string src = ReadMainFormStripped();
+
+            string detected = MethodBody(src, "private async void OnClaudeCodeDetected(");
+            Assert.Matches(new Regex(@"if\s*\(\s*e is LateSessionStartEventArgs\s*\)\s*\{\s*await StartWaitingHelperAfterLateSessionStartAsync\(doc\);\s*return;\s*\}"), detected);
+
+            string late = MethodBody(src, "private async Task StartWaitingHelperAfterLateSessionStartAsync(");
+            int typed = late.IndexOf("doc.TypeInput(", StringComparison.Ordinal);
+            int delay = late.IndexOf("await Task.Delay(", StringComparison.Ordinal);
+            Assert.True(typed > 0 && delay > 0 && delay < typed, "The late-start path no longer delays before typing.");
+            Assert.Contains("jobs.IsWaiting(docId)", late[..delay], StringComparison.Ordinal);
+            Assert.Contains("jobs.IsWaiting(docId)", late[delay..typed], StringComparison.Ordinal);
+
+            Assert.Matches(new Regex(@"newProjectHandler\s*=\s*async\s*\(s,\s*ev\)\s*=>\s*\{\s*if\s*\(\s*ev is LateSessionStartEventArgs\s*\)\s*return;"), src);
         }
 
         /// <summary>

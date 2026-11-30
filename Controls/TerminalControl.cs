@@ -618,15 +618,16 @@ namespace MultiTerminal.Controls
         /// <summary>
         /// The pane's Claude session has just started: its first session id of this launch was adopted
         /// (ticket 83787aab). If the banner window ran out before that, for example while Claude Code's
-        /// folder-trust prompt waited, raise <see cref="ClaudeCodeDetected"/> now, once, so the first
-        /// turn still starts. UI thread only, like the rest of the detector's callers.
+        /// folder-trust prompt waited, raise <see cref="ClaudeCodeDetected"/> once with
+        /// <see cref="LateSessionStartEventArgs"/>, so a handler can tell it from a matched banner. UI
+        /// thread only, like the rest of the detector's callers.
         /// </summary>
         public void NotifyClaudeSessionStarted()
         {
             if (!_startupDetector.NotifySessionStarted()) return;
 
-            LogTrace("Claude Code session started after the banner window ran out; starting the first turn now");
-            ClaudeCodeDetected?.Invoke(this, EventArgs.Empty);
+            LogTrace("Claude Code session started after the banner window ran out; raising a late session start");
+            ClaudeCodeDetected?.Invoke(this, LateSessionStartEventArgs.Instance);
         }
 
         // Slash command interception: buffer user input to detect commands like /clear

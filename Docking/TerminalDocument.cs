@@ -954,7 +954,8 @@ namespace MultiTerminal.Docking
             _terminal.Ready += (s, e) => TerminalReady?.Invoke(this, EventArgs.Empty);
             _terminal.StartFailed += OnTerminalStartFailed;
             _terminal.RendererReady += (s, e) => RendererReady?.Invoke(this, EventArgs.Empty);
-            _terminal.ClaudeCodeDetected += (s, e) => ClaudeCodeDetected?.Invoke(this, EventArgs.Empty);
+            // Pass the args through: a late session start (ticket 83787aab) is told apart by its args.
+            _terminal.ClaudeCodeDetected += (s, e) => ClaudeCodeDetected?.Invoke(this, e);
             _terminal.TerminalClicked += (s, args) =>
             {
                 // Close any open context menu

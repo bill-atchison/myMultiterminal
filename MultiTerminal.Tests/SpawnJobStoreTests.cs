@@ -213,6 +213,25 @@ namespace MultiTerminal.Tests
             Assert.Null(entry);
         }
 
+        /// <summary>
+        /// IsWaiting is the late-session-start kick's evidence that a helper has not started work (ticket
+        /// 83787aab): true only while a stored job is uncollected, and false for a pane that never had one.
+        /// </summary>
+        [Fact]
+        public void IsWaiting_is_true_only_while_a_stored_job_is_uncollected()
+        {
+            var store = new SpawnJobStore();
+            Assert.False(store.IsWaiting(DocId));
+            Assert.False(store.IsWaiting(null));
+
+            store.TryAdd(DocId, "Lv1x2", "Alice", Job);
+            Assert.True(store.IsWaiting(DocId));
+            Assert.False(store.IsWaiting("00000000"));
+
+            store.TryCollect(DocId, out _, out _);
+            Assert.False(store.IsWaiting(DocId));
+        }
+
         [Fact]
         public void A_second_job_for_the_same_pane_is_refused_and_does_not_replace_the_first()
         {

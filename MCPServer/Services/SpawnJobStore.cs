@@ -272,6 +272,17 @@ namespace MultiTerminal.MCPServer.Services
         }
 
         /// <summary>
+        /// True when a job was stored for <paramref name="docId"/> and nobody has collected it yet. A spawned
+        /// helper's first real turn always collects its job, so this is MT's evidence that the helper has
+        /// not started work (ticket 83787aab: the late-session-start kick types only while it holds).
+        /// </summary>
+        public bool IsWaiting(string docId)
+        {
+            var entry = Get(docId);
+            return entry != null && !entry.IsCollected;
+        }
+
+        /// <summary>
         /// Claims the uncollected-job report for a docId. True means: a job exists, it has not been
         /// collected, and no report was claimed before. See <see cref="PendingSpawnJob.TryMarkGiveUpReported"/>
         /// for the race this does not close.
