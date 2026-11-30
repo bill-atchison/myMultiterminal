@@ -268,7 +268,10 @@ namespace MultiTerminal.Services
                     "-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--exclude-standard", "--full-name",
                     "--", ".claude/project.json").ConfigureAwait(false);
                 string relPath = exit == 0 ? untracked.Split('\0', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() : null;
-                if (string.IsNullOrEmpty(relPath)) return;
+                // Only the file itself: a folder named project.json would list the files inside it.
+                if (string.IsNullOrEmpty(relPath)
+                    || !(relPath == ".claude/project.json" || relPath.EndsWith("/.claude/project.json", StringComparison.Ordinal)))
+                    return;
 
                 var (pathExit, pathOut, pathErr) = await GitExec.RunAsync(projectPath, 10000,
                     "-c", "core.fsmonitor=false", "rev-parse", "--path-format=absolute",

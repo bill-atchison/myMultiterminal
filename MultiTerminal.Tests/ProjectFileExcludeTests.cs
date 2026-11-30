@@ -138,6 +138,42 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public void Exclude_reached_through_a_linked_info_folder_is_refused()
+        {
+            string elsewhere = Path.Combine(_root, "elsewhere");
+            string gitDir = Path.Combine(_root, "gitdir");
+            Directory.CreateDirectory(elsewhere);
+            Directory.CreateDirectory(gitDir);
+            Run("cmd", _root, "/c", "mklink", "/J", Path.Combine(gitDir, "info"), elsewhere);
+
+            Assert.Throws<InvalidOperationException>(
+                () => GitInfoExclude.AppendLineIfMissing(Path.Combine(gitDir, "info", "exclude"), "/x"));
+            Assert.False(File.Exists(Path.Combine(elsewhere, "exclude")));
+        }
+
+        [Fact]
+        public void A_path_that_is_not_info_exclude_is_refused()
+        {
+            string target = Path.Combine(_root, "info", "config");
+
+            Assert.Throws<InvalidOperationException>(() => GitInfoExclude.AppendLineIfMissing(target, "/x"));
+            Assert.False(File.Exists(target));
+        }
+
+        [Fact]
+        public async Task A_folder_named_project_json_gets_no_line()
+        {
+            InitRepo(_root);
+            string folder = Path.Combine(_root, ".claude", "project.json");
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "inner.txt"), "x");
+
+            await ProjectService.ExcludeUntrackedProjectFileAsync(_root);
+
+            Assert.DoesNotContain(ExcludeLines(_root), l => l.Contains("project.json", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public void Existing_line_is_not_appended_again()
         {
             string exclude = Path.Combine(_root, "info", "exclude");

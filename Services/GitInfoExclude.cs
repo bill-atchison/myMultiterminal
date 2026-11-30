@@ -15,18 +15,33 @@ namespace MultiTerminal.Services
     {
         public static readonly SemaphoreSlim Lock = new SemaphoreSlim(1, 1);
 
-        /// <summary>Appends <paramref name="line"/> unless the file already holds it. Caller holds <see cref="Lock"/>.</summary>
+        /// <summary>
+        /// Appends <paramref name="line"/> unless the file already holds it. Caller holds <see cref="Lock"/>.
+        /// Throws, writing nothing, for a path that is not <c>...\info\exclude</c> or whose file or <c>info</c>
+        /// folder is a link (ticket 1c8c12da): a crafted repo's git dir must not get MT to append elsewhere.
+        /// </summary>
         public static void AppendLineIfMissing(string excludePath, string line)
         {
+            string dir = Path.GetDirectoryName(excludePath);
+            if (!string.Equals(Path.GetFileName(excludePath), "exclude", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(Path.GetFileName(dir), "info", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"not an info/exclude path: {excludePath}");
+            if (IsLink(dir) || IsLink(excludePath))
+                throw new InvalidOperationException($"info/exclude is reached through a link: {excludePath}");
+
             // CA3003: callers pass git's own answer for the repo's admin dir, not user input.
 #pragma warning disable CA3003
-            Directory.CreateDirectory(Path.GetDirectoryName(excludePath));
+            Directory.CreateDirectory(dir);
             string existing = File.Exists(excludePath) ? File.ReadAllText(excludePath) : "";
             if (existing.Split('\n').Any(l => l.TrimEnd('\r') == line)) return;
             string prefix = existing.Length > 0 && !existing.EndsWith('\n') ? Environment.NewLine : "";
             File.AppendAllText(excludePath, prefix + line + Environment.NewLine);
 #pragma warning restore CA3003
         }
+
+        private static bool IsLink(string path)
+            => (File.Exists(path) || Directory.Exists(path))
+               && File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
 
         /// <summary>
         /// An anchored pattern matching exactly <paramref name="repoRelativePath"/> ('/' separated): git
