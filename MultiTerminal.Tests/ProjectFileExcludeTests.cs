@@ -72,6 +72,53 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public async Task Non_ascii_folder_is_excluded_once_across_saves()
+        {
+            // git prints this path C-quoted ("caf\303\251/..."); the pattern must not come from that text.
+            InitRepo(_root);
+            string sub = Path.Combine(_root, "café");
+            Directory.CreateDirectory(sub);
+            WriteProjectFile(sub);
+
+            await ProjectService.ExcludeUntrackedProjectFileAsync(sub);
+            await ProjectService.ExcludeUntrackedProjectFileAsync(sub);
+
+            Assert.Equal("", Git(_root, "status", "--porcelain").Trim());
+            Assert.Single(ExcludeLines(_root), l => l.EndsWith("/.claude/project.json", StringComparison.Ordinal));
+        }
+
+        [Fact]
+        public async Task Bracketed_folder_hides_only_itself()
+        {
+            // Unescaped, /apps/[ab]/... would match apps/a and apps/b and miss apps/[ab].
+            InitRepo(_root);
+            string bracketed = Path.Combine(_root, "apps", "[ab]");
+            string sibling = Path.Combine(_root, "apps", "a");
+            Directory.CreateDirectory(bracketed);
+            Directory.CreateDirectory(sibling);
+            WriteProjectFile(bracketed);
+            WriteProjectFile(sibling);
+
+            await ProjectService.ExcludeUntrackedProjectFileAsync(bracketed);
+
+            Assert.Equal("?? apps/a/.claude/project.json",
+                Git(_root, "status", "--porcelain", "--untracked-files=all").Trim());
+        }
+
+        [Fact]
+        public void Existing_line_is_not_appended_again()
+        {
+            string exclude = Path.Combine(_root, "info", "exclude");
+            Directory.CreateDirectory(Path.GetDirectoryName(exclude));
+            File.WriteAllText(exclude, "# comment\r\n/.worktrees/\r\n");
+
+            GitInfoExclude.AppendLineIfMissing(exclude, "/.worktrees/");
+            GitInfoExclude.AppendLineIfMissing(exclude, "/.claude/project.json");
+
+            Assert.Equal(new[] { "# comment", "/.worktrees/", "/.claude/project.json" }, File.ReadAllLines(exclude));
+        }
+
+        [Fact]
         public async Task Folder_outside_git_is_a_no_op()
         {
             WriteProjectFile(_root);

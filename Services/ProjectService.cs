@@ -225,23 +225,26 @@ namespace MultiTerminal.Services
 
             // Off the caller's thread: SaveProject runs on the UI thread, and git can be slow. Only
             // inside a git checkout, so a plain folder never gets a git process sitting in it.
-            if (IsInsideGitCheckout(project.Path))
+            // ponytail: not awaited, so a task activated within the next moment can still see the file
+            // untracked; await it at activation if that ever shows up.
+            if (FindGitCheckoutRoot(project.Path) != null)
                 _ = ExcludeUntrackedProjectFileAsync(project.Path);
 
             ProjectUpdated?.Invoke(this, new ProjectEventArgs(project));
         }
 
-        private static readonly System.Threading.SemaphoreSlim ExcludeLock = new(1, 1);
-
-        /// <summary>A <c>.git</c> folder or file (linked worktree) at or above <paramref name="path"/>.</summary>
-        internal static bool IsInsideGitCheckout(string path)
+        /// <summary>
+        /// The nearest folder at or above <paramref name="path"/> holding a <c>.git</c> folder or file
+        /// (linked worktree), i.e. the working tree root that info/exclude patterns are relative to; null outside git.
+        /// </summary>
+        internal static string FindGitCheckoutRoot(string path)
         {
             for (var dir = new DirectoryInfo(path); dir != null; dir = dir.Parent)
             {
                 string git = Path.Combine(dir.FullName, ".git");
-                if (Directory.Exists(git) || File.Exists(git)) return true;
+                if (Directory.Exists(git) || File.Exists(git)) return dir.FullName;
             }
-            return false;
+            return null;
         }
 
         /// <summary>
@@ -253,15 +256,20 @@ namespace MultiTerminal.Services
         /// </summary>
         internal static async System.Threading.Tasks.Task ExcludeUntrackedProjectFileAsync(string projectPath)
         {
-            await ExcludeLock.WaitAsync().ConfigureAwait(false);
+            await GitInfoExclude.Lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                // Lists the file (repo-relative) only if it is untracked and not ignored; exits
-                // non-zero outside a git repo.
+                string root = FindGitCheckoutRoot(projectPath);
+                if (root == null) return;
+
+                // A yes/no question only: prints something when the file is untracked and not ignored.
+                // Its text is not used as the pattern, because git quotes non-ASCII paths.
                 var (exit, untracked, _) = await GitExec.RunAsync(projectPath, 10000,
-                    "ls-files", "--others", "--exclude-standard", "--full-name", "--", ".claude/project.json").ConfigureAwait(false);
-                string relPath = untracked?.Trim();
-                if (exit != 0 || string.IsNullOrEmpty(relPath)) return;
+                    "ls-files", "--others", "--exclude-standard", "--", ".claude/project.json").ConfigureAwait(false);
+                if (exit != 0 || string.IsNullOrWhiteSpace(untracked)) return;
+
+                string relPath = Path.GetRelativePath(root, Path.Combine(projectPath, ".claude", "project.json"))
+                    .Replace('\\', '/');
 
                 var (pathExit, pathOut, pathErr) = await GitExec.RunAsync(projectPath, 10000,
                     "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").ConfigureAwait(false);
@@ -271,16 +279,7 @@ namespace MultiTerminal.Services
                     return;
                 }
 
-                // CA3003: the path is git's own answer for this repo's admin dir, not user input.
-#pragma warning disable CA3003
-                string excludePath = Path.GetFullPath(pathOut.Trim());
-                Directory.CreateDirectory(Path.GetDirectoryName(excludePath));
-                string existing = File.Exists(excludePath) ? File.ReadAllText(excludePath) : "";
-                string prefix = existing.Length > 0 && !existing.EndsWith('\n') ? Environment.NewLine : "";
-                // ponytail: a folder name holding a glob character ([, *, ?) is written unescaped and may
-                // match more or nothing; escape with '\' if such a project ever turns up.
-                File.AppendAllText(excludePath, prefix + "/" + relPath + Environment.NewLine);
-#pragma warning restore CA3003
+                GitInfoExclude.AppendLineIfMissing(Path.GetFullPath(pathOut.Trim()), GitInfoExclude.LiteralPattern(relPath));
             }
             catch (Exception ex)
             {
@@ -288,7 +287,7 @@ namespace MultiTerminal.Services
             }
             finally
             {
-                ExcludeLock.Release();
+                GitInfoExclude.Lock.Release();
             }
         }
 

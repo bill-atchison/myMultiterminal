@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Threading;
 using System.Threading.Tasks;
 using MultiTerminal.MCPServer.Models;
 
@@ -36,9 +35,6 @@ namespace MultiTerminal.Services
         private readonly TaskDatabase _db;
         private readonly WorktreeActivityCallback _activitySink;
         private readonly Func<bool> _useDotWorktrees;
-
-        // Two activations in the same repo may both append to .git/info/exclude.
-        private static readonly SemaphoreSlim ExcludeLock = new SemaphoreSlim(1, 1);
 
         /// <summary>
         /// Activity-log callback signature: <c>(action, content, relatedId)</c>.
@@ -654,7 +650,8 @@ namespace MultiTerminal.Services
         /// </summary>
         private async Task EnsureDotWorktreesIgnoredAsync(string mainRoot)
         {
-            await ExcludeLock.WaitAsync().ConfigureAwait(false);
+            // Shared with ProjectService's writer: both append to the same info/exclude.
+            await GitInfoExclude.Lock.WaitAsync().ConfigureAwait(false);
             try
             {
                 // Exit 0 = ignored, 1 = not ignored; anything else is a git error, and
@@ -676,14 +673,8 @@ namespace MultiTerminal.Services
                     return;
                 }
 
-                // CA3003: the path is git's own answer for this repo's admin dir, not user input.
-#pragma warning disable CA3003
-                string excludePath = Path.GetFullPath(pathOut.Trim());
-                Directory.CreateDirectory(Path.GetDirectoryName(excludePath));
-                string existing = File.Exists(excludePath) ? File.ReadAllText(excludePath) : "";
-                string prefix = existing.Length > 0 && !existing.EndsWith('\n') ? Environment.NewLine : "";
-                File.AppendAllText(excludePath, prefix + "/" + WorktreeLayout.DotWorktreesFolder + "/" + Environment.NewLine);
-#pragma warning restore CA3003
+                GitInfoExclude.AppendLineIfMissing(
+                    Path.GetFullPath(pathOut.Trim()), "/" + WorktreeLayout.DotWorktreesFolder + "/");
             }
             catch (Exception ex)
             {
@@ -691,7 +682,7 @@ namespace MultiTerminal.Services
             }
             finally
             {
-                ExcludeLock.Release();
+                GitInfoExclude.Lock.Release();
             }
         }
 
