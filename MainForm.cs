@@ -2503,8 +2503,6 @@ namespace MultiTerminal
                 case PaneBindingRoute.ProvenOwnLaunch:
                     if (binding.BoundIdentity != null && !binding.BoundIdentity.Equals(e.Name, StringComparison.OrdinalIgnoreCase))
                         _debugLogService?.Info("MainForm", $"Registration '{e.Name}' proved it launched in docId={e.DocId} (nonce match); it replaces that pane's previous identity '{binding.BoundIdentity}' (restored title or earlier launch). task 19a26090");
-                    // The pane's own process is up: a statusline-independent session start (ticket b9e372d3).
-                    targetDoc?.NotifyOwnProcessRegistered();
                     break;
             }
 
@@ -2534,6 +2532,14 @@ namespace MultiTerminal
             else
                 targetDoc.PromoteOriginalAgentName(e.Name);
             targetDoc.UpdateStatusBar();     // Update the terminal banner with name, avatar, and task
+
+            // The pane's own process is up: a statusline-independent session start (ticket b9e372d3).
+            // Last, and guarded, so nothing it raises can skip the mapping above.
+            if (binding.Route == PaneBindingRoute.ProvenOwnLaunch)
+            {
+                try { targetDoc.NotifyOwnProcessRegistered(); }
+                catch (Exception ex) { _debugLogService?.Warning("MainForm", $"Session-start notice for docId={e.DocId} failed: {ex.Message}"); }
+            }
         }
 
         /// <summary>
@@ -8150,11 +8156,21 @@ namespace MultiTerminal
             }
 
             // Same settle time as the banner path, then the same check again: a collect in between means
-            // the helper's first turn already began.
+            // the helper's first turn already began. Also stand down when the pane was relaunched or someone
+            // typed in it meanwhile (ticket b9e372d3, Codex): a turn may have started that has not collected
+            // the job yet. ponytail: a channel-started turn types nothing and is not seen here.
+            long generation = doc.LaunchGeneration;
+            DateTime decidedUtc = DateTime.UtcNow;
             await Task.Delay(1500);
             if (!jobs.IsWaiting(docId) || doc.IsDisposed || !doc.IsRendererReady)
             {
                 _debugLogService?.Info("MainForm", $"Late session start in DocId '{docId}': the job was collected, or the pane went away, before typing; nothing typed.");
+                return;
+            }
+
+            if (doc.LaunchGeneration != generation || doc.Terminal?.LastUserInputUtc > decidedUtc)
+            {
+                _debugLogService?.Info("MainForm", $"Late session start in DocId '{docId}': the pane was relaunched or typed in during the settle delay; nothing typed.");
                 return;
             }
 

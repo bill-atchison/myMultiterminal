@@ -336,14 +336,24 @@ namespace MultiTerminal.Docking
         /// This pane's own Claude process registered with MT (its MCP server starting, proved by docId and
         /// launch nonce): a second sign the session has started, for a launch whose MT statusline never
         /// reports (ticket b9e372d3). Feeds the same once-per-launch decision as the first statusline
-        /// adoption, so whichever comes first decides. MT's own registration happens before
-        /// <see cref="StartTerminal"/> begins the launch, so the active-launch check skips it. UI thread.
+        /// adoption, so whichever comes first decides. Counts only while the pane still holds the nonce its
+        /// running launch began with: MT's own pre-registration comes before <see cref="StartTerminal"/>
+        /// (no launch active), or, for "Launch as" in the same pane, after the nonce was rotated for the
+        /// next launch, so neither can reach the old launch's detector. UI thread.
+        /// ponytail: assumes Claude Code starts MCP servers only after its folder-trust prompt is answered
+        /// (seen in both late-trust runs on 2026-11-29); if that changes, a registration during the prompt
+        /// could start the first turn into the prompt.
         /// </summary>
         public void NotifyOwnProcessRegistered()
         {
-            if (_claudeSession.ActiveLaunchStartedMs == null) return;
+            if (_claudeSession.ActiveLaunchStartedMs == null
+                || !string.Equals(_launch.LaunchNonce, _sessionStartNonce, StringComparison.Ordinal))
+                return;
             _terminal?.NotifyClaudeSessionStarted();
         }
+
+        // The launch nonce when StartTerminal began the current Claude launch (ticket b9e372d3).
+        private string _sessionStartNonce;
 
         /// <summary>Posts <see cref="ClaudeSessionAdopted"/> to the UI thread from the statusline poll.</summary>
         private void PostClaudeSessionAdopted(string sessionId, string previousSessionId, long launchGeneration)
@@ -1656,6 +1666,7 @@ namespace MultiTerminal.Docking
             // A resume reserves its session id in the same step (pipeline Run 1), so the pane counts as
             // holding it from the first instant (see PendingResumeSessionId).
             _claudeSession.BeginLaunch(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), resumeSessionId);
+            _sessionStartNonce = _launch.LaunchNonce;
             // The tracker's normalised form (trimmed, blank => null), captured before any statusline tick
             // could drop it, for LaunchBegan below (task 7d20e94c item 1).
             string launchResumeSessionId = _claudeSession.PendingResumeSessionId;

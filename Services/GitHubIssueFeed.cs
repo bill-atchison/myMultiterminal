@@ -335,6 +335,8 @@ namespace MultiTerminal.Services
                 lastSpace = false;
                 if (sb.Length >= maxLength) break;
             }
+            // Never end on half of a surrogate pair cut by the cap.
+            if (sb.Length > 0 && char.IsHighSurrogate(sb[sb.Length - 1])) sb.Length--;
             string s = sb.ToString().Trim();
             return s.Length == 0 ? null : s;
         }

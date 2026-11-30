@@ -271,13 +271,49 @@ namespace MultiTerminal.Tests
             string body = MethodBody(ReadMainFormStripped(), "private void CommitRegistrationBinding(");
             Assert.True(body.Length > 1000, "CommitRegistrationBinding was not extracted.");
 
-            const string call = "targetDoc?.NotifyOwnProcessRegistered();";
+            const string call = "targetDoc.NotifyOwnProcessRegistered();";
             Assert.True(Regex.Count(body, Regex.Escape(call)) == 1, "The session-start call should appear exactly once.");
 
-            int proven = body.IndexOf("case PaneBindingRoute.ProvenOwnLaunch:", StringComparison.Ordinal);
-            int nextBreak = body.IndexOf("break;", proven, StringComparison.Ordinal);
-            int at = body.IndexOf(call, StringComparison.Ordinal);
-            Assert.True(proven >= 0 && proven < at && at < nextBreak, "The session-start call is not inside the ProvenOwnLaunch case.");
+            // Only for the proven route, guarded, and after the pane mapping so a throw cannot skip it.
+            Assert.Matches(new Regex(
+                @"if\s*\(\s*binding\.Route\s*==\s*PaneBindingRoute\.ProvenOwnLaunch\s*\)\s*\{\s*try\s*\{\s*targetDoc\.NotifyOwnProcessRegistered\(\);\s*\}\s*catch",
+                RegexOptions.Singleline), body);
+            int mapped = body.IndexOf("_terminalDocMap[e.Id] = targetDoc;", StringComparison.Ordinal);
+            Assert.True(mapped >= 0 && mapped < body.IndexOf(call, StringComparison.Ordinal), "The session-start call runs before the pane mapping.");
+        }
+
+        [Fact]
+        public void Own_process_registration_counts_only_under_the_nonce_its_launch_began_with()
+        {
+            // Ticket b9e372d3 run 1 (debugger, Codex): "Launch as" pre-registers with a rotated nonce while
+            // the old launch is still active; that must not reach the old launch's detector.
+            string src = ReadStripped("Docking", "TerminalDocument.cs");
+            string body = MethodBody(src, "public void NotifyOwnProcessRegistered(");
+            Assert.True(body.Length > 150, "NotifyOwnProcessRegistered was not extracted.");
+            Assert.Contains("string.Equals(_launch.LaunchNonce, _sessionStartNonce, StringComparison.Ordinal)", body, StringComparison.Ordinal);
+            Assert.Matches(new Regex(@"_claudeSession\.BeginLaunch\([^;]*\);\s*_sessionStartNonce\s*=\s*_launch\.LaunchNonce;"), src);
+        }
+
+        [Fact]
+        public void Late_kick_stands_down_when_the_pane_was_relaunched_or_typed_in_during_the_delay()
+        {
+            // Ticket b9e372d3 run 1 (Codex): a turn started during the settle delay must not get "initializing...".
+            string body = MethodBody(ReadMainFormStripped(), "private async Task StartWaitingHelperAfterLateSessionStartAsync(");
+            Assert.True(body.Length > 800, "StartWaitingHelperAfterLateSessionStartAsync was not extracted.");
+
+            int delay = body.IndexOf("await Task.Delay(1500);", StringComparison.Ordinal);
+            int guard = body.IndexOf("doc.LaunchGeneration != generation || doc.Terminal?.LastUserInputUtc > decidedUtc", StringComparison.Ordinal);
+            int type = body.IndexOf("doc.TypeInput(", StringComparison.Ordinal);
+            Assert.True(delay >= 0 && delay < guard && guard < type, "The relaunch/typed-in check is not between the delay and the typing.");
+            Assert.True(body.IndexOf("long generation = doc.LaunchGeneration;", StringComparison.Ordinal) is int g && g >= 0 && g < delay,
+                "The launch generation is not captured before the delay.");
+        }
+
+        [Fact]
+        public void Notice_text_cap_never_ends_on_half_a_surrogate_pair()
+        {
+            string cut = MainForm.NoticeText(new string('a', 63) + "\U0001F600tail");
+            Assert.Equal(new string('a', 63), cut);
         }
 
         /// <summary>
@@ -327,11 +363,14 @@ namespace MultiTerminal.Tests
         /// MainForm.cs with block and line comments removed. Stripping is load-bearing: the method's own
         /// comments name the removed push paths, so an unstripped scan would fail on prose.
         /// </summary>
-        private static string ReadMainFormStripped()
+        private static string ReadMainFormStripped() => ReadStripped("MainForm.cs");
+
+        /// <summary>A repo source file (path parts under the repo root) with block and line comments removed.</summary>
+        private static string ReadStripped(params string[] parts)
         {
             string here = Path.GetDirectoryName(ThisFile()) ?? ".";
-            string path = Path.GetFullPath(Path.Combine(here, "..", "MainForm.cs"));
-            Assert.True(File.Exists(path), $"Could not locate MainForm.cs at '{path}'.");
+            string path = Path.GetFullPath(Path.Combine(new[] { here, ".." }.Concat(parts).ToArray()));
+            Assert.True(File.Exists(path), $"Could not locate {string.Join("/", parts)} at '{path}'.");
 
             string src = File.ReadAllText(path);
             string noBlocks = Regex.Replace(src, @"/\*.*?\*/", " ", RegexOptions.Singleline);
