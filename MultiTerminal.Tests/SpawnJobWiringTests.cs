@@ -239,6 +239,47 @@ namespace MultiTerminal.Tests
             Assert.Contains("drainTypeQueue()", drainBody, StringComparison.Ordinal);
         }
 
+        [Fact]
+        public void Notice_text_strips_control_and_bidi_characters_and_caps_length()
+        {
+            // Ticket b9e372d3: spawn_helper's names are unvalidated and reach the Owner's inbox.
+            Assert.Equal("Bob evil X", MainForm.NoticeText("Bob‮evil\r\nX"));
+            Assert.Equal(new string('a', 64), MainForm.NoticeText(new string('a', 100)));
+            Assert.Equal("(none)", MainForm.NoticeText("​\n "));
+        }
+
+        [Fact]
+        public void Spawn_notice_text_puts_every_caller_supplied_name_through_NoticeText()
+        {
+            string src = ReadMainFormStripped();
+            string report = MethodBody(src, "private void ReportUndeliveredSpawnJob(");
+            string collected = MethodBody(src, "private void HandleSpawnJobCollected(");
+            string writer = MethodBody(src, "private IReadOnlyCollection<string> WriteSpawnJobInbox(");
+            Assert.True(report.Length > 400 && collected.Length > 800 && writer.Length > 1500, "A method body was not extracted.");
+
+            Assert.Contains("NoticeText(agentName)", report, StringComparison.Ordinal);
+            Assert.Contains("NoticeText(spawnerName)", report, StringComparison.Ordinal);
+            Assert.Contains("NoticeText(workingDir, 260)", report, StringComparison.Ordinal);
+            Assert.Contains("Helper {NoticeText(entry.AgentName)} DID collect", collected, StringComparison.Ordinal);
+            Assert.Contains("spawner '{NoticeText(spawnerName)}' was not a live terminal", writer, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void Only_a_registration_proved_to_be_the_panes_own_launch_counts_as_a_session_start()
+        {
+            // Ticket b9e372d3: the helper's own MCP registration is the statusline-independent session start.
+            string body = MethodBody(ReadMainFormStripped(), "private void CommitRegistrationBinding(");
+            Assert.True(body.Length > 1000, "CommitRegistrationBinding was not extracted.");
+
+            const string call = "targetDoc?.NotifyOwnProcessRegistered();";
+            Assert.True(Regex.Count(body, Regex.Escape(call)) == 1, "The session-start call should appear exactly once.");
+
+            int proven = body.IndexOf("case PaneBindingRoute.ProvenOwnLaunch:", StringComparison.Ordinal);
+            int nextBreak = body.IndexOf("break;", proven, StringComparison.Ordinal);
+            int at = body.IndexOf(call, StringComparison.Ordinal);
+            Assert.True(proven >= 0 && proven < at && at < nextBreak, "The session-start call is not inside the ProvenOwnLaunch case.");
+        }
+
         /// <summary>
         /// The body of <c>QueueInitialPromptDelivery</c>, comments stripped, located by brace matching
         /// from its signature.

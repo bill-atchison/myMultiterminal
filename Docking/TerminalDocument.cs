@@ -332,6 +332,19 @@ namespace MultiTerminal.Docking
             }
         }
 
+        /// <summary>
+        /// This pane's own Claude process registered with MT (its MCP server starting, proved by docId and
+        /// launch nonce): a second sign the session has started, for a launch whose MT statusline never
+        /// reports (ticket b9e372d3). Feeds the same once-per-launch decision as the first statusline
+        /// adoption, so whichever comes first decides. MT's own registration happens before
+        /// <see cref="StartTerminal"/> begins the launch, so the active-launch check skips it. UI thread.
+        /// </summary>
+        public void NotifyOwnProcessRegistered()
+        {
+            if (_claudeSession.ActiveLaunchStartedMs == null) return;
+            _terminal?.NotifyClaudeSessionStarted();
+        }
+
         /// <summary>Posts <see cref="ClaudeSessionAdopted"/> to the UI thread from the statusline poll.</summary>
         private void PostClaudeSessionAdopted(string sessionId, string previousSessionId, long launchGeneration)
         {

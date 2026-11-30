@@ -2503,6 +2503,8 @@ namespace MultiTerminal
                 case PaneBindingRoute.ProvenOwnLaunch:
                     if (binding.BoundIdentity != null && !binding.BoundIdentity.Equals(e.Name, StringComparison.OrdinalIgnoreCase))
                         _debugLogService?.Info("MainForm", $"Registration '{e.Name}' proved it launched in docId={e.DocId} (nonce match); it replaces that pane's previous identity '{binding.BoundIdentity}' (restored title or earlier launch). task 19a26090");
+                    // The pane's own process is up: a statusline-independent session start (ticket b9e372d3).
+                    targetDoc?.NotifyOwnProcessRegistered();
                     break;
             }
 
@@ -3000,7 +3002,7 @@ namespace MultiTerminal
                     entry.SpawnerName,
                     entry.AgentName,
                     "spawn_job_collected_late",
-                    $"Helper {entry.AgentName} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
+                    $"Helper {NoticeText(entry.AgentName)} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
                     + "The earlier spawn_failed notice about it is wrong: do not send the job again.",
                     reached);
                 return;
@@ -3029,11 +3031,20 @@ namespace MultiTerminal
             // caller-supplied and unvalidated (a typo, a stale env, or the phone app's
             // "ClaudeRemote"), a message to a name that is not a live terminal is written a second
             // time to the Owner's inbox so it cannot be lost either way.
-            string summary = $"Helper {agentName}'s job ({jobLength} chars) was NOT delivered: {reason}. {disposition} Spawner: {spawnerName}. Working dir: {workingDir}.";
+            string summary = $"Helper {NoticeText(agentName)}'s job ({jobLength} chars) was NOT delivered: {reason}. {disposition} Spawner: {NoticeText(spawnerName)}. Working dir: {NoticeText(workingDir, 260)}.";
             var reached = WriteSpawnJobInbox(spawnerName, agentName, "spawn_failed", summary);
             if (docId != null)
                 _spawnFailedRecipients[docId] = reached;
         }
+
+        /// <summary>
+        /// A caller-supplied name or folder as it appears in a spawn notice's text (ticket b9e372d3): spawn_helper
+        /// does not validate them, and the notice reaches the Owner's inbox and phone. Control and format
+        /// characters (bidi overrides, zero-width) out, whitespace collapsed, length capped. Text only:
+        /// recipients and log lines keep the raw value.
+        /// </summary>
+        internal static string NoticeText(string value, int maxLength = 64)
+            => MultiTerminal.Services.GitHubIssueFeed.Sanitize(value, maxLength) ?? "(none)";
 
         /// <summary>
         /// Who each <c>spawn_failed</c> report reached, by DocId, until a late collection corrects it
@@ -3083,7 +3094,7 @@ namespace MultiTerminal
                         checklistItemIndex: null,
                         checklistItemName: null,
                         type: type,
-                        summary: isSpawner ? summary : $"(sent to you because spawner '{spawnerName}' was not a live terminal) {summary}",
+                        summary: isSpawner ? summary : $"(sent to you because spawner '{NoticeText(spawnerName)}' was not a live terminal) {summary}",
                         createdBy: "MultiTerminal");
                     if (result.Success)
                         reached.Add(to);
