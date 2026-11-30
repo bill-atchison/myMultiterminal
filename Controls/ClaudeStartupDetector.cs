@@ -112,8 +112,8 @@ namespace MultiTerminal.Controls
         private readonly StringBuilder _buffer = new StringBuilder();
         private DateTime _startedUtc;
 
-        // True when detection stopped only because the banner window ran out. Only then may the
-        // session's start (NotifySessionStarted) begin the first turn; a submitted prompt leaves it false.
+        // True when detection stopped only because the banner window ran out and no prompt has been
+        // submitted since. Only then may the session's start (NotifySessionStarted) begin the first turn.
         private bool _windowExpired;
 
         // NotifySessionStarted acts once per launch.
@@ -256,8 +256,13 @@ namespace MultiTerminal.Controls
                 return "Claude Code launched from the shell prompt; startup detection armed";
             }
 
-            if (!IsWatching) return null;
-            if (line == null || line.Trim().Length < MinSubmittedLineLength) return null;
+            bool isPrompt = line != null && line.Trim().Length >= MinSubmittedLineLength;
+
+            // A prompt typed after the window ran out still means a turn began, so the session's start
+            // must not begin another (ticket 83787aab, pipeline Run 2: verifier and debugger).
+            if (isPrompt) _windowExpired = false;
+
+            if (!IsWatching || !isPrompt) return null;
             return Disarm("prompt submitted");
         }
 

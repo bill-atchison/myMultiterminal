@@ -266,6 +266,21 @@ namespace MultiTerminal.Tests
             Assert.False(detector.NotifySessionStarted());
         }
 
+        /// <summary>The same, when the prompt is typed after the window already ran out but before the session start arrives.</summary>
+        [Fact]
+        public void A_prompt_after_the_window_ran_out_still_prevents_the_session_start_kick()
+        {
+            var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
+            var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
+            now += TimeSpan.FromSeconds(200);
+            detector.Append(" ");
+            Assert.True(detector.Disarmed);
+
+            detector.NotifyLineSubmitted("hello");
+
+            Assert.False(detector.NotifySessionStarted());
+        }
+
         [Fact]
         public void A_session_start_in_an_unlaunched_shell_starts_nothing()
         {
