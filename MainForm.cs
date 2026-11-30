@@ -2999,7 +2999,9 @@ namespace MultiTerminal
         /// <summary>
         /// Writes a spawn-job notice to the spawner's inbox, and a copy to the Owner's when the spawner
         /// is not a live terminal. Shared by the <c>spawn_failed</c> report and its correction,
-        /// <c>spawn_job_collected_late</c>, so the correction reaches exactly who the report reached.
+        /// <c>spawn_job_collected_late</c>, so both follow the same rule. Liveness is checked at each
+        /// write, so if the spawner came back between the two, the Owner who got the report's copy does
+        /// not get the correction's.
         /// </summary>
         private void WriteSpawnJobInbox(string spawnerName, string agentName, string type, string summary)
         {
