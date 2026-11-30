@@ -106,6 +106,38 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
+        public async Task GitExec_decodes_a_non_ascii_path_exactly()
+        {
+            // Ticket 1c8c12da: GitExec used the console code page, so git's UTF-8 "é" came back garbled.
+            string repo = Path.Combine(_root, "café");
+            Directory.CreateDirectory(repo);
+            InitRepo(repo);
+
+            var (exit, stdout, _) = await GitExec.RunAsync(repo, "rev-parse", "--show-toplevel");
+
+            Assert.Equal(0, exit);
+            Assert.Equal(Path.GetFullPath(repo), Path.GetFullPath(stdout.Trim()), ignoreCase: true);
+        }
+
+        [Fact]
+        public async Task Project_reached_through_a_junction_gets_the_target_path()
+        {
+            // git resolves the junction, so a line built from the link's path would never match.
+            InitRepo(_root);
+            string real = Path.Combine(_root, "real");
+            string link = Path.Combine(_root, "link");
+            Directory.CreateDirectory(real);
+            Run("cmd", _root, "/c", "mklink", "/J", link, real);
+            WriteProjectFile(real);
+
+            await ProjectService.ExcludeUntrackedProjectFileAsync(link);
+
+            Assert.Contains("/real/.claude/project.json", ExcludeLines(_root));
+            Assert.DoesNotContain("real/.claude/project.json",
+                Git(_root, "status", "--porcelain", "--untracked-files=all"));
+        }
+
+        [Fact]
         public void Existing_line_is_not_appended_again()
         {
             string exclude = Path.Combine(_root, "info", "exclude");
@@ -151,11 +183,13 @@ namespace MultiTerminal.Tests
             Git(dir, "commit", "-m", "initial commit");
         }
 
-        private static string Git(string dir, params string[] args)
+        private static string Git(string dir, params string[] args) => Run("git", dir, args);
+
+        private static string Run(string fileName, string dir, params string[] args)
         {
             var psi = new ProcessStartInfo
             {
-                FileName = "git",
+                FileName = fileName,
                 WorkingDirectory = dir,
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
@@ -167,7 +201,7 @@ namespace MultiTerminal.Tests
             string stdout = proc.StandardOutput.ReadToEnd();
             proc.StandardError.ReadToEnd();
             proc.WaitForExit();
-            Assert.True(proc.ExitCode == 0, $"git {string.Join(' ', args)} failed (exit {proc.ExitCode}) in {dir}");
+            Assert.True(proc.ExitCode == 0, $"{fileName} {string.Join(' ', args)} failed (exit {proc.ExitCode}) in {dir}");
             return stdout;
         }
 

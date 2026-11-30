@@ -259,26 +259,28 @@ namespace MultiTerminal.Services
             await GitInfoExclude.Lock.WaitAsync().ConfigureAwait(false);
             try
             {
-                string root = FindGitCheckoutRoot(projectPath);
-                if (root == null) return;
+                if (FindGitCheckoutRoot(projectPath) == null) return;
 
-                // A yes/no question only: prints something when the file is untracked and not ignored.
-                // Its text is not used as the pattern, because git quotes non-ASCII paths.
+                // The repo-relative path comes from git itself: -z leaves it unquoted (non-ASCII), and git
+                // resolves a junction to its target, which a path built from projectPath would not.
+                // core.fsmonitor=false: a repo's own config must not get to run a command here.
                 var (exit, untracked, _) = await GitExec.RunAsync(projectPath, 10000,
-                    "ls-files", "--others", "--exclude-standard", "--", ".claude/project.json").ConfigureAwait(false);
-                if (exit != 0 || string.IsNullOrWhiteSpace(untracked)) return;
-
-                string relPath = Path.GetRelativePath(root, Path.Combine(projectPath, ".claude", "project.json"))
-                    .Replace('\\', '/');
+                    "-c", "core.fsmonitor=false", "ls-files", "-z", "--others", "--exclude-standard", "--full-name",
+                    "--", ".claude/project.json").ConfigureAwait(false);
+                string relPath = exit == 0 ? untracked.Split('\0', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() : null;
+                if (string.IsNullOrEmpty(relPath)) return;
 
                 var (pathExit, pathOut, pathErr) = await GitExec.RunAsync(projectPath, 10000,
-                    "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").ConfigureAwait(false);
+                    "-c", "core.fsmonitor=false", "rev-parse", "--path-format=absolute",
+                    "--git-path", "info/exclude").ConfigureAwait(false);
                 if (pathExit != 0 || string.IsNullOrWhiteSpace(pathOut))
                 {
                     System.Diagnostics.Debug.WriteLine($"[ProjectService] could not find info/exclude for '{projectPath}': {pathErr?.Trim()}");
                     return;
                 }
 
+                // A crafted .git file can point this at another git dir; git checks that it is one, and the
+                // file name and the line written are fixed, so that is all such a repo gets.
                 GitInfoExclude.AppendLineIfMissing(Path.GetFullPath(pathOut.Trim()), GitInfoExclude.LiteralPattern(relPath));
             }
             catch (Exception ex)

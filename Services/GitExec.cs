@@ -94,6 +94,10 @@ namespace MultiTerminal.Services
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true,
+                // git writes paths and messages as UTF-8; the process default (the OEM code page)
+                // garbles a non-ASCII path, which callers then use as a real path.
+                StandardOutputEncoding = new System.Text.UTF8Encoding(false),
+                StandardErrorEncoding = new System.Text.UTF8Encoding(false),
             };
             foreach (var arg in args)
             {
