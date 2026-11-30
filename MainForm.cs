@@ -8156,11 +8156,12 @@ namespace MultiTerminal
             }
 
             // Same settle time as the banner path, then the same check again: a collect in between means
-            // the helper's first turn already began. Also stand down when the pane was relaunched or someone
-            // typed in it meanwhile (ticket b9e372d3, Codex): a turn may have started that has not collected
-            // the job yet. ponytail: a channel-started turn types nothing and is not seen here.
+            // the helper's first turn already began. Also stand down when the pane was relaunched or ANY input
+            // reached it meanwhile, a lone Enter or an injected prompt included (ticket b9e372d3, Codex): a
+            // turn may have started that has not collected the job yet. ponytail: a channel-started turn
+            // sends no input and is not seen here.
             long generation = doc.LaunchGeneration;
-            DateTime decidedUtc = DateTime.UtcNow;
+            long inputs = doc.Terminal?.InputCount ?? 0;
             await Task.Delay(1500);
             if (!jobs.IsWaiting(docId) || doc.IsDisposed || !doc.IsRendererReady)
             {
@@ -8168,7 +8169,7 @@ namespace MultiTerminal
                 return;
             }
 
-            if (doc.LaunchGeneration != generation || doc.Terminal?.LastUserInputUtc > decidedUtc)
+            if (doc.LaunchGeneration != generation || (doc.Terminal?.InputCount ?? 0) != inputs)
             {
                 _debugLogService?.Info("MainForm", $"Late session start in DocId '{docId}': the pane was relaunched or typed in during the settle delay; nothing typed.");
                 return;

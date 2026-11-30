@@ -326,6 +326,7 @@ namespace MultiTerminal.Controls
         /// </summary>
         public void Write(string text)
         {
+            NoteInput();
             _terminal?.Write(text);
         }
 
@@ -334,6 +335,7 @@ namespace MultiTerminal.Controls
         /// </summary>
         public void Write(byte[] data)
         {
+            NoteInput();
             _terminal?.Write(data);
         }
 
@@ -407,6 +409,7 @@ namespace MultiTerminal.Controls
 
             // Write text WITHOUT newline (text appears in prompt field)
             LogTrace("Writing text to ConPTY pipe (no newline)...");
+            NoteInput();
             _terminal.Write(text);
             LogTrace("Text written, now triggering Enter via xterm.js...");
 
@@ -569,6 +572,9 @@ namespace MultiTerminal.Controls
                 LastUserInputUtc = DateTime.UtcNow;
             }
 
+            if (CountsForInputCount(data))
+                NoteInput();
+
             // Buffer input characters to detect slash commands
             BufferInputForSlashDetection(data);
 
@@ -590,6 +596,21 @@ namespace MultiTerminal.Controls
         /// Enters (the /compact's, the continue prompt's) pass without a timing window, while a single
         /// typed character still counts (pipeline runs 3-4).
         /// </summary>
+        internal static bool CountsForInputCount(byte[] data)
+            => data != null && data.Length > 0 && !IsTerminalReport(data);
+
+        /// <summary>
+        /// Advances for every input sent to the pane's process: renderer data (a lone Enter included,
+        /// so an injected prompt's Enter counts) and every direct write (ticket b9e372d3). Only terminal
+        /// reports do not count. Unlike <see cref="LastUserInputUtc"/> it is a plain "did anything get
+        /// sent since", for a caller that must not type into a turn that may have just started.
+        /// </summary>
+        public long InputCount => System.Threading.Interlocked.Read(ref _inputCount);
+
+        private long _inputCount;
+
+        private void NoteInput() => System.Threading.Interlocked.Increment(ref _inputCount);
+
         internal static bool CountsAsUserInput(byte[] data)
         {
             if (data == null || data.Length == 0) return false;
@@ -813,7 +834,7 @@ namespace MultiTerminal.Controls
                 submissions[0],
                 enterSettleMs,
                 ReadInputEpochAsync,
-                written => _terminal.Write(written),
+                written => { NoteInput(); _terminal.Write(written); },
                 ms => Task.Delay(ms),
                 SendEnterUnlessTypedSinceAsync);
         }
@@ -1220,6 +1241,7 @@ namespace MultiTerminal.Controls
             // Send newline to terminal for Ctrl+Enter
             if (_terminal != null && _terminal.IsRunning)
             {
+                NoteInput();
                 _terminal.Write(new byte[] { 0x0A }); // LF
             }
         }
@@ -1233,6 +1255,7 @@ namespace MultiTerminal.Controls
             if (_terminal != null && _terminal.IsRunning)
             {
                 // Alt+key in terminal is typically ESC followed by the key
+                NoteInput();
                 _terminal.Write(Encoding.ASCII.GetBytes("\x1bv"));
             }
         }

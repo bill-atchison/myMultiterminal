@@ -302,11 +302,36 @@ namespace MultiTerminal.Tests
             Assert.True(body.Length > 800, "StartWaitingHelperAfterLateSessionStartAsync was not extracted.");
 
             int delay = body.IndexOf("await Task.Delay(1500);", StringComparison.Ordinal);
-            int guard = body.IndexOf("doc.LaunchGeneration != generation || doc.Terminal?.LastUserInputUtc > decidedUtc", StringComparison.Ordinal);
+            int guard = body.IndexOf("doc.LaunchGeneration != generation || (doc.Terminal?.InputCount ?? 0) != inputs", StringComparison.Ordinal);
             int type = body.IndexOf("doc.TypeInput(", StringComparison.Ordinal);
             Assert.True(delay >= 0 && delay < guard && guard < type, "The relaunch/typed-in check is not between the delay and the typing.");
             Assert.True(body.IndexOf("long generation = doc.LaunchGeneration;", StringComparison.Ordinal) is int g && g >= 0 && g < delay,
                 "The launch generation is not captured before the delay.");
+            Assert.True(body.IndexOf("long inputs = doc.Terminal?.InputCount ?? 0;", StringComparison.Ordinal) is int i && i >= 0 && i < delay,
+                "The input count is not captured before the delay.");
+        }
+
+        [Fact]
+        public void Input_count_includes_a_lone_Enter_but_not_terminal_reports()
+        {
+            // Ticket b9e372d3 run 2 (Codex): an injected prompt reaches the renderer only as its Enter.
+            Assert.True(MultiTerminal.Controls.TerminalControl.CountsForInputCount(new byte[] { 0x0D }));
+            Assert.False(MultiTerminal.Controls.TerminalControl.CountsAsUserInput(new byte[] { 0x0D }));
+            Assert.True(MultiTerminal.Controls.TerminalControl.CountsForInputCount(System.Text.Encoding.ASCII.GetBytes("x")));
+            Assert.False(MultiTerminal.Controls.TerminalControl.CountsForInputCount(System.Text.Encoding.ASCII.GetBytes("\u001b[I")));
+            Assert.False(MultiTerminal.Controls.TerminalControl.CountsForInputCount(System.Array.Empty<byte>()));
+        }
+
+        [Fact]
+        public void Every_direct_write_to_the_pty_advances_the_input_count()
+        {
+            // The injected prompt's text is written straight to ConPTY, not through the renderer.
+            string src = ReadStripped("Controls", "TerminalControl.cs");
+            int writes = Regex.Count(src, @"_terminal\??\.Write\(");
+            int noted = Regex.Count(src, @"NoteInput\(\);\s*_terminal\??\.Write\(");
+            Assert.True(writes >= 7, $"Expected at least 7 direct writes, found {writes}.");
+            Assert.True(noted == writes - 1, $"{writes} direct writes, {noted} preceded by NoteInput(); only the renderer-data write is exempt (it is counted by CountsForInputCount).");
+            Assert.Matches(new Regex(@"_terminal\.Write\(data\);\s*\}\s*if \(CountsAsUserInput\(data\)\)[^}]*\}\s*if \(CountsForInputCount\(data\)\)\s*NoteInput\(\);"), src);
         }
 
         [Fact]
