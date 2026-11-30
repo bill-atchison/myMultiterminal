@@ -203,6 +203,79 @@ namespace MultiTerminal.Tests
             Assert.True(detector.Disarmed);
         }
 
+        // ---- Startup prompt answered late (ticket 83787aab) ----
+
+        /// <summary>
+        /// The Wtest case: the trust prompt (shown before the banner) is answered at 130 s, after output
+        /// past the window already disarmed detection; the banner that follows at 135 s must still match.
+        /// </summary>
+        [Fact]
+        public void A_key_after_the_window_ran_out_rearms_and_the_late_banner_is_found()
+        {
+            var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
+            var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
+            detector.Append(ConfirmPrompt);
+
+            now += TimeSpan.FromSeconds(125);
+            Assert.NotNull(detector.Append(" ").DisarmLog); // a redraw past the window disarms
+            Assert.True(detector.Disarmed);
+
+            now += TimeSpan.FromSeconds(5);
+            Assert.NotNull(detector.NotifyKeyInput());
+            now += TimeSpan.FromSeconds(5);
+
+            Assert.NotNull(detector.Append(EscapeSpacedBanner).BannerAnchor);
+        }
+
+        /// <summary>A key before the window runs out restarts it, so a banner 200 s after launch still matches.</summary>
+        [Fact]
+        public void A_key_inside_the_window_restarts_it_without_logging()
+        {
+            var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
+            var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
+
+            now += TimeSpan.FromSeconds(100);
+            Assert.Null(detector.NotifyKeyInput());
+            now += TimeSpan.FromSeconds(100);
+
+            Assert.NotNull(detector.Append(EscapeSpacedBanner).BannerAnchor);
+        }
+
+        /// <summary>Control for the two facts above: with no key, the same late banner is not matched.</summary>
+        [Fact]
+        public void Without_a_key_a_banner_after_the_window_is_not_matched()
+        {
+            var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
+            var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
+
+            now += TimeSpan.FromSeconds(200);
+
+            Assert.Null(detector.Append(EscapeSpacedBanner).BannerAnchor);
+        }
+
+        /// <summary>Once a prompt is submitted the session has started; no key may re-arm detection.</summary>
+        [Fact]
+        public void A_key_after_a_submitted_prompt_does_not_rearm()
+        {
+            var detector = new ClaudeStartupDetector(launchesClaude: true);
+            detector.NotifyLineSubmitted("hello");
+
+            Assert.Null(detector.NotifyKeyInput());
+            Assert.True(detector.Disarmed);
+            Assert.Null(detector.Append(EscapeSpacedBanner).BannerAnchor);
+        }
+
+        /// <summary>A plain shell is not armed by keys; only a typed Claude launch line arms it.</summary>
+        [Fact]
+        public void A_key_in_an_unlaunched_shell_does_not_arm()
+        {
+            var detector = new ClaudeStartupDetector(launchesClaude: false);
+
+            Assert.Null(detector.NotifyKeyInput());
+            Assert.True(detector.AwaitingShellLaunch);
+            Assert.Null(detector.Append(EscapeSpacedBanner).BannerAnchor);
+        }
+
         [Fact]
         public void Disarming_after_the_banner_was_seen_logs_nothing()
         {

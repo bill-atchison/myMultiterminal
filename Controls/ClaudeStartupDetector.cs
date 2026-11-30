@@ -26,7 +26,9 @@ namespace MultiTerminal.Controls
     /// afterwards can restart it: a prompt that begins with "claude" looks exactly like a shell
     /// command that launches it, and treating it as one reopened the live-session trigger (pipeline
     /// run 1). What arms detection is how the pane was LAUNCHED: a Claude launch command arms it at
-    /// start, and a plain shell arms it once, when the Owner types the launch line.
+    /// start, and a plain shell arms it once, when the Owner types the launch line. One thing restarts
+    /// the window: a key pressed before any prompt is submitted (<see cref="NotifyKeyInput"/>), which is
+    /// someone answering a startup prompt such as the folder-trust prompt (ticket 83787aab).
     /// </para>
     /// <para>
     /// <b>The banner is the only thing it triggers.</b> It used to also auto-accept the
@@ -109,6 +111,10 @@ namespace MultiTerminal.Controls
         private readonly StringBuilder _buffer = new StringBuilder();
         private DateTime _startedUtc;
 
+        // True when detection stopped only because the banner window ran out, which a startup key can
+        // undo. A submitted prompt leaves it false, so nothing re-arms a session that has started.
+        private bool _windowExpired;
+
         /// <param name="launchesClaude">
         /// True when the pane's launch command starts Claude Code. False for a plain shell, which stays
         /// unarmed until a launch line is typed.
@@ -146,7 +152,33 @@ namespace MultiTerminal.Controls
             _buffer.Clear();
             BannerDetected = false;
             Disarmed = false;
+            _windowExpired = false;
             _startedUtc = _utcNow();
+        }
+
+        /// <summary>
+        /// Called for each real key the person presses in the pane (not focus or mouse reports). While
+        /// Claude Code is still starting, a key means someone is answering a startup prompt, such as the
+        /// folder-trust prompt, which Claude Code shows BEFORE its banner. So the banner window restarts
+        /// from now, and re-arms if it had only run out. Returns a log line when it re-armed, else null.
+        /// </summary>
+        /// <remarks>
+        /// Ticket 83787aab: a helper spawned into a new folder sat on the trust prompt for 138 s, past the
+        /// 120 s window, so its banner was never matched, "initializing..." was never typed, and its first
+        /// turn (which collects its spawn job) never started. Detection stopped by a submitted prompt is
+        /// never re-armed, so this cannot type into a live conversation. The buffer is kept while still
+        /// watching, so a banner already half-arrived is not lost.
+        /// </remarks>
+        public string NotifyKeyInput()
+        {
+            if (AwaitingShellLaunch || BannerDetected) return null;
+            if (Disarmed && !_windowExpired) return null;
+
+            bool rearmed = Disarmed;
+            Disarmed = false;
+            _windowExpired = false;
+            _startedUtc = _utcNow();
+            return rearmed ? "Key pressed while Claude Code was still starting; banner window restarted" : null;
         }
 
         /// <summary>
@@ -160,6 +192,7 @@ namespace MultiTerminal.Controls
             if (_utcNow() - _startedUtc > BannerWindow)
             {
                 scan.DisarmLog = Disarm("banner window of " + BannerWindow.TotalSeconds + "s elapsed");
+                _windowExpired = true;
                 return scan;
             }
 

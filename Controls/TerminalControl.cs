@@ -569,6 +569,14 @@ namespace MultiTerminal.Controls
                 LastUserInputUtc = DateTime.UtcNow;
             }
 
+            // Before slash/prompt detection, so a prompt submitted in this same chunk still disarms
+            // startup detection for good after the window restarts (ticket 83787aab).
+            if (data != null && data.Length > 0 && !IsTerminalReport(data))
+            {
+                string rearmLog = _startupDetector.NotifyKeyInput();
+                if (rearmLog != null) LogTrace(rearmLog);
+            }
+
             // Buffer input characters to detect slash commands
             BufferInputForSlashDetection(data);
 
