@@ -2937,16 +2937,27 @@ namespace MultiTerminal
             _ = Task.Delay(giveUpMs).ContinueWith(
                 _ =>
                 {
-                    if (!jobs.TryClaimGiveUpReport(docId))
+                    // Under the same lock as OnSpawnJobCollected (ticket 83787aab): a collection landing
+                    // while this report is written waits for it, so its correction comes after the report
+                    // and reaches the recipients recorded here.
+                    var entry = jobs.Get(docId);
+                    if (entry == null)
                         return;
 
-                    ReportUndeliveredSpawnJob(
-                        agentName,
-                        job.Length,
-                        spawnerName,
-                        workingDir,
-                        $"the helper did not collect it within {giveUpMs / 1000}s (it never booted, its plugin did not load, or its first turn never started)",
-                        "Nothing has reached the helper. Look at its pane before acting: if it is now working, it collected the job late and MT's log will say so.");
+                    lock (entry)
+                    {
+                        if (!jobs.TryClaimGiveUpReport(docId))
+                            return;
+
+                        ReportUndeliveredSpawnJob(
+                            agentName,
+                            job.Length,
+                            spawnerName,
+                            workingDir,
+                            $"the helper did not collect it within {giveUpMs / 1000}s (it never booted, its plugin did not load, or its first turn never started)",
+                            "Nothing has reached the helper. Look at its pane before acting: if it is now working, it collected the job late and MT's log will say so.",
+                            docId);
+                    }
                 },
                 TaskScheduler.Default);
         }
@@ -2957,20 +2968,29 @@ namespace MultiTerminal
         private void OnSpawnJobCollected(object sender, PendingSpawnJob entry)
         {
             double seconds = ((entry.CollectedUtc ?? DateTime.UtcNow) - entry.CreatedUtc).TotalSeconds;
-            if (entry.GiveUpReported)
-            {
-                _debugLogService?.Warning("MainForm", $"Initial prompt for {entry.AgentName} was collected LATE, {seconds:F1}s after the spawn and after spawn_failed was already sent to {entry.SpawnerName}. The helper has its job; that report is now wrong.");
 
-                // Correct the report where it was read (ticket 83787aab). A helper held at Claude Code's
-                // folder-trust prompt collects after the 120 s report; a spawner that trusts the report
-                // and re-sends the job gets it done twice.
-                WriteSpawnJobInbox(
-                    entry.SpawnerName,
-                    entry.AgentName,
-                    "spawn_job_collected_late",
-                    $"Helper {entry.AgentName} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
-                    + "The earlier spawn_failed notice about it is wrong: do not send the job again.");
-                return;
+            // The give-up report holds this lock while it claims and writes (ticket 83787aab). The job is
+            // already marked collected, so once this lock is held the report either finished (the flag
+            // is set and its recipients are recorded) or will now find the job collected and not run.
+            lock (entry)
+            {
+                if (entry.GiveUpReported)
+                {
+                    _debugLogService?.Warning("MainForm", $"Initial prompt for {entry.AgentName} was collected LATE, {seconds:F1}s after the spawn and after spawn_failed was already sent to {entry.SpawnerName}. The helper has its job; that report is now wrong.");
+
+                    // Correct the report where it was read. A helper held at Claude Code's folder-trust
+                    // prompt collects after the 120 s report; a spawner that trusts the report and
+                    // re-sends the job gets it done twice. Recipients are the report's, not today's rule.
+                    _spawnFailedRecipients.TryRemove(entry.DocId, out var reached);
+                    WriteSpawnJobInbox(
+                        entry.SpawnerName,
+                        entry.AgentName,
+                        "spawn_job_collected_late",
+                        $"Helper {entry.AgentName} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
+                        + "The earlier spawn_failed notice about it is wrong: do not send the job again.",
+                        reached);
+                    return;
+                }
             }
 
             _debugLogService?.Info("MainForm", $"Initial prompt for {entry.AgentName} was collected by the helper {seconds:F1}s after the spawn ({entry.JobLength} chars).");
@@ -2980,7 +3000,11 @@ namespace MultiTerminal
         /// The failure REPORT for a spawn job that did not reach its helper. The disposition is a parameter
         /// because what the recipient should DO differs by failure.
         /// </summary>
-        private void ReportUndeliveredSpawnJob(string agentName, int jobLength, string spawnerName, string workingDir, string reason, string disposition)
+        /// <param name="docId">
+        /// The pane whose stored job this report is about, so a late collection's correction can reach the
+        /// same recipients. Null when nothing was stored (the store refused the job).
+        /// </param>
+        private void ReportUndeliveredSpawnJob(string agentName, int jobLength, string spawnerName, string workingDir, string reason, string disposition, string docId = null)
         {
             _debugLogService?.Warning("MainForm", $"Initial prompt for {agentName} NOT delivered ({jobLength} chars): {reason}");
 
@@ -2993,57 +3017,73 @@ namespace MultiTerminal
             // "ClaudeRemote"), a message to a name that is not a live terminal is written a second
             // time to the Owner's inbox so it cannot be lost either way.
             string summary = $"Helper {agentName}'s job ({jobLength} chars) was NOT delivered: {reason}. {disposition} Spawner: {spawnerName}. Working dir: {workingDir}.";
-            WriteSpawnJobInbox(spawnerName, agentName, "spawn_failed", summary);
+            var reached = WriteSpawnJobInbox(spawnerName, agentName, "spawn_failed", summary);
+            if (docId != null)
+                _spawnFailedRecipients[docId] = reached;
         }
 
         /// <summary>
-        /// Writes a spawn-job notice to the spawner's inbox, and a copy to the Owner's when the spawner
-        /// is not a live terminal. Shared by the <c>spawn_failed</c> report and its correction,
-        /// <c>spawn_job_collected_late</c>, so both follow the same rule. Liveness is checked at each
-        /// write, so if the spawner came back between the two, the Owner who got the report's copy does
-        /// not get the correction's.
+        /// Who each <c>spawn_failed</c> report reached, by DocId, until a late collection corrects it
+        /// (ticket 83787aab). In memory, like <see cref="SpawnJobStore"/>; an entry whose job is never
+        /// collected stays for the life of the process (one short list per failed spawn).
         /// </summary>
-        private void WriteSpawnJobInbox(string spawnerName, string agentName, string type, string summary)
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyCollection<string>> _spawnFailedRecipients =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyCollection<string>>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Writes a spawn-job notice and returns who it reached. With <paramref name="recipients"/> null,
+        /// the recipients are the spawner, plus the Owner when the spawner is not a live terminal (the
+        /// <c>spawn_failed</c> rule). The <c>spawn_job_collected_late</c> correction passes the report's
+        /// recorded recipients instead, so it reaches whoever read the report even if the spawner's
+        /// liveness changed since (ticket 83787aab).
+        /// </summary>
+        private IReadOnlyCollection<string> WriteSpawnJobInbox(string spawnerName, string agentName, string type, string summary, IReadOnlyCollection<string> recipients = null)
         {
+            var reached = new List<string>();
             try
             {
-                // The write's result is CHECKED (pipeline Run 3). CreateInboxNotification swallows
-                // its own SQLite failure into Success=false; ignoring that is how an earlier version
-                // of this block "sent" a message that reached nobody.
-                var toSpawner = _mcpServer.Broker.CreateInboxNotification(
-                    userId: spawnerName,
-                    taskId: null,
-                    taskTitle: null,
-                    checklistItemIndex: null,
-                    checklistItemName: null,
-                    type: type,
-                    summary: summary,
-                    createdBy: "MultiTerminal");
-                if (!toSpawner.Success)
-                    _debugLogService?.Warning("MainForm", $"{type} inbox write for spawner '{spawnerName}' was REJECTED — that agent will not see this notice about {agentName}'s job.");
-
-                string owner = _mcpServer.Broker.DefaultInboxRecipient;
-                bool spawnerIsLive = _mcpServer.Broker.GetTerminal(spawnerName) != null;
-                if (!spawnerIsLive && !string.IsNullOrEmpty(owner) && !string.Equals(owner, spawnerName, StringComparison.OrdinalIgnoreCase))
+                if (recipients == null)
                 {
-                    _debugLogService?.Warning("MainForm", $"Spawner '{spawnerName}' is not a live terminal; copying the {type} message for {agentName} to '{owner}'.");
-                    var toOwner = _mcpServer.Broker.CreateInboxNotification(
-                        userId: owner,
+                    var byRule = new List<string> { spawnerName };
+                    string owner = _mcpServer.Broker.DefaultInboxRecipient;
+                    bool spawnerIsLive = _mcpServer.Broker.GetTerminal(spawnerName) != null;
+                    if (!spawnerIsLive && !string.IsNullOrEmpty(owner) && !string.Equals(owner, spawnerName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _debugLogService?.Warning("MainForm", $"Spawner '{spawnerName}' is not a live terminal; copying the {type} message for {agentName} to '{owner}'.");
+                        byRule.Add(owner);
+                    }
+
+                    recipients = byRule;
+                }
+
+                foreach (string to in recipients)
+                {
+                    bool isSpawner = string.Equals(to, spawnerName, StringComparison.OrdinalIgnoreCase);
+
+                    // The write's result is CHECKED (pipeline Run 3). CreateInboxNotification swallows
+                    // its own SQLite failure into Success=false; ignoring that is how an earlier version
+                    // of this block "sent" a message that reached nobody.
+                    var result = _mcpServer.Broker.CreateInboxNotification(
+                        userId: to,
                         taskId: null,
                         taskTitle: null,
                         checklistItemIndex: null,
                         checklistItemName: null,
                         type: type,
-                        summary: $"(spawner '{spawnerName}' is not a live terminal) {summary}",
+                        summary: isSpawner ? summary : $"(sent to you because spawner '{spawnerName}' was not a live terminal) {summary}",
                         createdBy: "MultiTerminal");
-                    if (!toOwner.Success)
-                        _debugLogService?.Warning("MainForm", $"{type} inbox write for '{owner}' was REJECTED as well — this notice about {agentName}'s job is recorded only in this log.");
+                    if (result.Success)
+                        reached.Add(to);
+                    else
+                        _debugLogService?.Warning("MainForm", $"{type} inbox write for '{to}' was REJECTED — that recipient will not see this notice about {agentName}'s job.");
                 }
             }
             catch (Exception ex)
             {
                 _debugLogService?.Warning("MainForm", $"Could not send {spawnerName} the {type} notice about {agentName}'s job: {ex.Message}");
             }
+
+            return reached;
         }
 
         /// <summary>

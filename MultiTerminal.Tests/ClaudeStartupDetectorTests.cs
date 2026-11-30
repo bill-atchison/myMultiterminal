@@ -203,77 +203,92 @@ namespace MultiTerminal.Tests
             Assert.True(detector.Disarmed);
         }
 
-        // ---- Startup prompt answered late (ticket 83787aab) ----
+        // ---- Session started after the banner window (ticket 83787aab) ----
 
         /// <summary>
-        /// The Wtest case: the trust prompt (shown before the banner) is answered at 130 s, after output
-        /// past the window already disarmed detection; the banner that follows at 135 s must still match.
+        /// The Wtest case: the trust prompt (drawn before the banner) waits past the window, output past
+        /// it disarms detection, the prompt is answered with one key, and the session starts at 138 s.
+        /// That start must begin the first turn, once, and must not re-arm banner detection.
         /// </summary>
         [Fact]
-        public void A_key_after_the_window_ran_out_rearms_and_the_late_banner_is_found()
+        public void A_session_starting_after_the_window_ran_out_starts_the_first_turn_once()
         {
             var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
             var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
             detector.Append(ConfirmPrompt);
-
             now += TimeSpan.FromSeconds(125);
             Assert.NotNull(detector.Append(" ").DisarmLog); // a redraw past the window disarms
+            detector.NotifyLineSubmitted("1");             // the trust prompt answered with one key
+
+            now += TimeSpan.FromSeconds(13);
+            Assert.True(detector.NotifySessionStarted());
+            Assert.False(detector.NotifySessionStarted()); // once per launch
             Assert.True(detector.Disarmed);
-
-            now += TimeSpan.FromSeconds(5);
-            Assert.NotNull(detector.NotifyKeyInput());
-            now += TimeSpan.FromSeconds(5);
-
-            Assert.NotNull(detector.Append(EscapeSpacedBanner).BannerAnchor);
+            Assert.Null(detector.Append(EscapeSpacedBanner).BannerAnchor); // never re-armed
         }
 
-        /// <summary>A key before the window runs out restarts it, so a banner 200 s after launch still matches.</summary>
+        /// <summary>
+        /// A session that starts while still watching restarts the window and starts nothing itself:
+        /// a banner 200 s after launch still matches.
+        /// </summary>
         [Fact]
-        public void A_key_inside_the_window_restarts_it_without_logging()
+        public void A_session_starting_inside_the_window_restarts_it_and_starts_nothing()
         {
             var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
             var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
 
             now += TimeSpan.FromSeconds(100);
-            Assert.Null(detector.NotifyKeyInput());
+            Assert.False(detector.NotifySessionStarted());
             now += TimeSpan.FromSeconds(100);
 
             Assert.NotNull(detector.Append(EscapeSpacedBanner).BannerAnchor);
         }
 
-        /// <summary>Control for the two facts above: with no key, the same late banner is not matched.</summary>
         [Fact]
-        public void Without_a_key_a_banner_after_the_window_is_not_matched()
-        {
-            var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
-            var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
-
-            now += TimeSpan.FromSeconds(200);
-
-            Assert.Null(detector.Append(EscapeSpacedBanner).BannerAnchor);
-        }
-
-        /// <summary>Once a prompt is submitted the session has started; no key may re-arm detection.</summary>
-        [Fact]
-        public void A_key_after_a_submitted_prompt_does_not_rearm()
+        public void A_session_start_after_the_banner_starts_nothing()
         {
             var detector = new ClaudeStartupDetector(launchesClaude: true);
-            detector.NotifyLineSubmitted("hello");
+            detector.Append(EscapeSpacedBanner);
 
-            Assert.Null(detector.NotifyKeyInput());
-            Assert.True(detector.Disarmed);
-            Assert.Null(detector.Append(EscapeSpacedBanner).BannerAnchor);
+            Assert.False(detector.NotifySessionStarted());
         }
 
-        /// <summary>A plain shell is not armed by keys; only a typed Claude launch line arms it.</summary>
+        /// <summary>A prompt typed before the session start means a turn already began; the start must not begin another.</summary>
         [Fact]
-        public void A_key_in_an_unlaunched_shell_does_not_arm()
+        public void A_session_start_after_a_submitted_prompt_starts_nothing()
+        {
+            var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
+            var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
+            detector.NotifyLineSubmitted("hello");
+            now += TimeSpan.FromSeconds(200);
+            detector.Append(" ");
+
+            Assert.False(detector.NotifySessionStarted());
+        }
+
+        [Fact]
+        public void A_session_start_in_an_unlaunched_shell_starts_nothing()
         {
             var detector = new ClaudeStartupDetector(launchesClaude: false);
 
-            Assert.Null(detector.NotifyKeyInput());
+            Assert.False(detector.NotifySessionStarted());
             Assert.True(detector.AwaitingShellLaunch);
-            Assert.Null(detector.Append(EscapeSpacedBanner).BannerAnchor);
+        }
+
+        /// <summary>A new launch (Reset) gets its own single session-start decision.</summary>
+        [Fact]
+        public void Each_launch_gets_one_session_start_decision()
+        {
+            var now = new DateTime(2026, 11, 29, 23, 17, 19, DateTimeKind.Utc);
+            var detector = new ClaudeStartupDetector(launchesClaude: true, utcNow: () => now);
+            now += TimeSpan.FromSeconds(200);
+            detector.Append(" ");
+            Assert.True(detector.NotifySessionStarted());
+
+            detector.Reset(launchesClaude: true);
+            now += TimeSpan.FromSeconds(200);
+            detector.Append(" ");
+            Assert.True(detector.NotifySessionStarted());
         }
 
         [Fact]

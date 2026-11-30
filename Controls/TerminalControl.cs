@@ -569,14 +569,6 @@ namespace MultiTerminal.Controls
                 LastUserInputUtc = DateTime.UtcNow;
             }
 
-            // Before slash/prompt detection, so a prompt submitted in this same chunk still disarms
-            // startup detection for good after the window restarts (ticket 83787aab).
-            if (data != null && data.Length > 0 && !IsTerminalReport(data))
-            {
-                string rearmLog = _startupDetector.NotifyKeyInput();
-                if (rearmLog != null) LogTrace(rearmLog);
-            }
-
             // Buffer input characters to detect slash commands
             BufferInputForSlashDetection(data);
 
@@ -622,6 +614,20 @@ namespace MultiTerminal.Controls
         public event EventHandler ClaudeCodeDetected;
 
         private readonly ClaudeStartupDetector _startupDetector = new ClaudeStartupDetector();
+
+        /// <summary>
+        /// The pane's Claude session has just started: its first session id of this launch was adopted
+        /// (ticket 83787aab). If the banner window ran out before that, for example while Claude Code's
+        /// folder-trust prompt waited, raise <see cref="ClaudeCodeDetected"/> now, once, so the first
+        /// turn still starts. UI thread only, like the rest of the detector's callers.
+        /// </summary>
+        public void NotifyClaudeSessionStarted()
+        {
+            if (!_startupDetector.NotifySessionStarted()) return;
+
+            LogTrace("Claude Code session started after the banner window ran out; starting the first turn now");
+            ClaudeCodeDetected?.Invoke(this, EventArgs.Empty);
+        }
 
         // Slash command interception: buffer user input to detect commands like /clear
         private readonly StringBuilder _inputLineBuffer = new StringBuilder();

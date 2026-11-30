@@ -26,9 +26,10 @@ namespace MultiTerminal.Controls
     /// afterwards can restart it: a prompt that begins with "claude" looks exactly like a shell
     /// command that launches it, and treating it as one reopened the live-session trigger (pipeline
     /// run 1). What arms detection is how the pane was LAUNCHED: a Claude launch command arms it at
-    /// start, and a plain shell arms it once, when the Owner types the launch line. One thing restarts
-    /// the window: a key pressed before any prompt is submitted (<see cref="NotifyKeyInput"/>), which is
-    /// someone answering a startup prompt such as the folder-trust prompt (ticket 83787aab).
+    /// start, and a plain shell arms it once, when the Owner types the launch line. The session's
+    /// start (<see cref="NotifySessionStarted"/>, once per launch) can start the first turn when the
+    /// window ran out first, for example while the folder-trust prompt waited (ticket 83787aab); it
+    /// never re-arms detection.
     /// </para>
     /// <para>
     /// <b>The banner is the only thing it triggers.</b> It used to also auto-accept the
@@ -111,9 +112,12 @@ namespace MultiTerminal.Controls
         private readonly StringBuilder _buffer = new StringBuilder();
         private DateTime _startedUtc;
 
-        // True when detection stopped only because the banner window ran out, which a startup key can
-        // undo. A submitted prompt leaves it false, so nothing re-arms a session that has started.
+        // True when detection stopped only because the banner window ran out. Only then may the
+        // session's start (NotifySessionStarted) begin the first turn; a submitted prompt leaves it false.
         private bool _windowExpired;
+
+        // NotifySessionStarted acts once per launch.
+        private bool _sessionStartSeen;
 
         /// <param name="launchesClaude">
         /// True when the pane's launch command starts Claude Code. False for a plain shell, which stays
@@ -153,32 +157,44 @@ namespace MultiTerminal.Controls
             BannerDetected = false;
             Disarmed = false;
             _windowExpired = false;
+            _sessionStartSeen = false;
             _startedUtc = _utcNow();
         }
 
         /// <summary>
-        /// Called for each real key the person presses in the pane (not focus or mouse reports). While
-        /// Claude Code is still starting, a key means someone is answering a startup prompt, such as the
-        /// folder-trust prompt, which Claude Code shows BEFORE its banner. So the banner window restarts
-        /// from now, and re-arms if it had only run out. Returns a log line when it re-armed, else null.
+        /// Called once per launch, when MT first learns the pane's Claude session id (its first
+        /// statusline report): positive evidence that the session has just started. Returns true when
+        /// the caller should start the first turn now, exactly as a matched banner would.
+        /// <list type="bullet">
+        /// <item>Banner already matched, a prompt already submitted, a plain shell, or a second call:
+        /// false, nothing changes.</item>
+        /// <item>Still watching: false, and the window restarts from now, because the banner is about to
+        /// be drawn.</item>
+        /// <item>The window ran out without a banner: true, once, and detection stays off.</item>
+        /// </list>
         /// </summary>
         /// <remarks>
-        /// Ticket 83787aab: a helper spawned into a new folder sat on the trust prompt for 138 s, past the
-        /// 120 s window, so its banner was never matched, "initializing..." was never typed, and its first
-        /// turn (which collects its spawn job) never started. Detection stopped by a submitted prompt is
-        /// never re-armed, so this cannot type into a live conversation. The buffer is kept while still
-        /// watching, so a banner already half-arrived is not lost.
+        /// Ticket 83787aab: a helper spawned into a new folder sat on Claude Code's folder-trust prompt
+        /// (drawn BEFORE the banner) for 138 s, past the 120 s window, so the banner was never matched,
+        /// "initializing..." was never typed, and its first turn (which collects its spawn job) never
+        /// started. A first version re-armed the window on any key; review found MT's own injected
+        /// input, terminal replies and pasted or channel-started turns could re-arm it in a live
+        /// session. This fires once, on an event that happens once per launch, and never re-arms.
         /// </remarks>
-        public string NotifyKeyInput()
+        public bool NotifySessionStarted()
         {
-            if (AwaitingShellLaunch || BannerDetected) return null;
-            if (Disarmed && !_windowExpired) return null;
+            if (AwaitingShellLaunch || BannerDetected || _sessionStartSeen) return false;
+            _sessionStartSeen = true;
 
-            bool rearmed = Disarmed;
-            Disarmed = false;
+            if (!Disarmed)
+            {
+                _startedUtc = _utcNow();
+                return false;
+            }
+
+            if (!_windowExpired) return false;
             _windowExpired = false;
-            _startedUtc = _utcNow();
-            return rearmed ? "Key pressed while Claude Code was still starting; banner window restarted" : null;
+            return true;
         }
 
         /// <summary>

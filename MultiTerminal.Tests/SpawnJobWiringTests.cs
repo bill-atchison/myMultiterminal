@@ -138,11 +138,27 @@ namespace MultiTerminal.Tests
             string lateBranch = BraceBody(body, body.IndexOf('{', branch));
             string rest = body[(branch + lateBranch.Length)..];
 
-            Assert.Matches(new Regex(@"WriteSpawnJobInbox\([^;]*""spawn_job_collected_late""", RegexOptions.Singleline), lateBranch);
+            Assert.Matches(new Regex(@"WriteSpawnJobInbox\([^;]*""spawn_job_collected_late""[^;]*,\s*reached\)", RegexOptions.Singleline), lateBranch);
+            Assert.Matches(new Regex(@"_spawnFailedRecipients\.TryRemove\(entry\.DocId,\s*out var reached\)"), lateBranch);
             Assert.DoesNotContain("WriteSpawnJobInbox(", rest, StringComparison.Ordinal);
 
             string report = MethodBody(src, "private void ReportUndeliveredSpawnJob(");
-            Assert.Matches(new Regex(@"WriteSpawnJobInbox\([^;]*""spawn_failed""", RegexOptions.Singleline), report);
+            Assert.Matches(new Regex(@"var reached = WriteSpawnJobInbox\([^;]*""spawn_failed""", RegexOptions.Singleline), report);
+            Assert.Matches(new Regex(@"_spawnFailedRecipients\[docId\]\s*=\s*reached"), report);
+        }
+
+        /// <summary>
+        /// The report's claim-and-write and the correction's check run under the same per-job lock
+        /// (ticket 83787aab, pipeline Run 1: Codex). Without it a collection between the claim and the
+        /// write sends the correction BEFORE the report it corrects, or finds no recorded recipients.
+        /// </summary>
+        [Fact]
+        public void The_report_and_its_correction_share_one_lock_per_job()
+        {
+            string src = ReadMainFormStripped();
+
+            Assert.Matches(new Regex(@"lock\s*\(\s*entry\s*\)\s*\{\s*if\s*\(\s*!jobs\.TryClaimGiveUpReport\(docId\)\s*\)\s*return;\s*ReportUndeliveredSpawnJob\([^;]*docId\);\s*\}", RegexOptions.Singleline), DeliveryMethodBody());
+            Assert.Matches(new Regex(@"lock\s*\(\s*entry\s*\)\s*\{\s*if\s*\(\s*entry\.GiveUpReported\s*\)"), MethodBody(src, "private void OnSpawnJobCollected("));
         }
 
         /// <summary>

@@ -343,6 +343,12 @@ namespace MultiTerminal.Docking
                 BeginInvoke(new Action(() =>
                 {
                     if (IsDisposed) return;
+
+                    // The first adoption of a launch is the session starting (ticket 83787aab). Only
+                    // while that launch is still the pane's current one.
+                    if (previousSessionId == null && launchGeneration == LaunchGeneration)
+                        _terminal?.NotifyClaudeSessionStarted();
+
                     try
                     {
                         ClaudeSessionAdopted?.Invoke(this, args);
