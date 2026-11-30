@@ -323,15 +323,21 @@ namespace MultiTerminal.Tests
         }
 
         [Fact]
-        public void Every_direct_write_to_the_pty_advances_the_input_count()
+        public void Input_is_counted_at_the_one_write_every_source_reaches()
         {
-            // The injected prompt's text is written straight to ConPTY, not through the renderer.
-            string src = ReadStripped("Controls", "TerminalControl.cs");
-            int writes = Regex.Count(src, @"_terminal\??\.Write\(");
-            int noted = Regex.Count(src, @"NoteInput\(\);\s*_terminal\??\.Write\(");
-            Assert.True(writes >= 7, $"Expected at least 7 direct writes, found {writes}.");
-            Assert.True(noted == writes - 1, $"{writes} direct writes, {noted} preceded by NoteInput(); only the renderer-data write is exempt (it is counted by CountsForInputCount).");
-            Assert.Matches(new Regex(@"_terminal\.Write\(data\);\s*\}\s*if \(CountsAsUserInput\(data\)\)[^}]*\}\s*if \(CountsForInputCount\(data\)\)\s*NoteInput\(\);"), src);
+            // Ticket b9e372d3 run 3 (Codex): the remote console stream writes to ConPtyTerminal directly, so
+            // counting in TerminalControl's callers missed it. The count lives in ConPtyTerminal.Write(byte[]).
+            string src = ReadStripped("Terminal", "ConPtyTerminal.cs");
+            string bytes = MethodBody(src, "public void Write(byte[] data)");
+            Assert.True(bytes.Length > 200, "ConPtyTerminal.Write(byte[]) was not extracted.");
+            int counted = bytes.IndexOf("if (MultiTerminal.Controls.TerminalControl.CountsForInputCount(data))", StringComparison.Ordinal);
+            int written = bytes.IndexOf("_inputWriter.Write(data, 0, data.Length);", StringComparison.Ordinal);
+            Assert.True(counted >= 0 && counted < written, "Input is not counted before the pipe write.");
+            Assert.Matches(new Regex(@"CountsForInputCount\(data\)\)\s*Interlocked\.Increment\(ref _inputCount\);"), bytes);
+
+            // The other entry points funnel into it, and TerminalControl only passes the count through.
+            Assert.Matches(new Regex(@"public void Write\(string text\)\s*\{\s*Write\(Encoding\.UTF8\.GetBytes\(text\)\);\s*\}"), src);
+            Assert.Contains("public long InputCount => _terminal?.InputCount ?? 0;", ReadStripped("Controls", "TerminalControl.cs"), StringComparison.Ordinal);
         }
 
         [Fact]

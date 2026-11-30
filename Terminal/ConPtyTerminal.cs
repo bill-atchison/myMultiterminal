@@ -170,6 +170,9 @@ namespace MultiTerminal.Terminal
             if (!_isRunning || _inputWriter == null)
                 return;
 
+            if (MultiTerminal.Controls.TerminalControl.CountsForInputCount(data))
+                Interlocked.Increment(ref _inputCount);
+
             try
             {
                 _inputWriter.Write(data, 0, data.Length);
@@ -191,6 +194,16 @@ namespace MultiTerminal.Terminal
         {
             Write(Encoding.UTF8.GetBytes(text));
         }
+
+        /// <summary>
+        /// Inputs written to the process, terminal reports excepted (ticket b9e372d3). Counted here, the one
+        /// write every source reaches (keys, paste, MT's typing and injection, the remote console stream),
+        /// so a caller can tell that something was sent since it looked, e.g. a late helper kick standing
+        /// down because a turn may have started.
+        /// </summary>
+        public long InputCount => Interlocked.Read(ref _inputCount);
+
+        private long _inputCount;
 
         /// <summary>
         /// Sends a single key to the terminal.
