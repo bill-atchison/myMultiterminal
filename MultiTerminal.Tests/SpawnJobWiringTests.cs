@@ -122,6 +122,30 @@ namespace MultiTerminal.Tests
         }
 
         /// <summary>
+        /// A collection after the spawn_failed report sends the spawner a correction, inside the late
+        /// branch only (ticket 83787aab). Without it a spawner that trusted the report re-sends the job
+        /// and the helper does it twice; outside the branch, every on-time collect would send one too.
+        /// Both notices go through the same inbox writer, so the correction reaches whoever the report did.
+        /// </summary>
+        [Fact]
+        public void A_late_collection_corrects_the_spawn_failed_report_and_an_on_time_one_does_not()
+        {
+            string src = ReadMainFormStripped();
+            string body = MethodBody(src, "private void OnSpawnJobCollected(");
+
+            int branch = body.IndexOf("if (entry.GiveUpReported)", StringComparison.Ordinal);
+            Assert.True(branch >= 0, "OnSpawnJobCollected no longer branches on GiveUpReported.");
+            string lateBranch = BraceBody(body, body.IndexOf('{', branch));
+            string rest = body[(branch + lateBranch.Length)..];
+
+            Assert.Matches(new Regex(@"WriteSpawnJobInbox\([^;]*""spawn_job_collected_late""", RegexOptions.Singleline), lateBranch);
+            Assert.DoesNotContain("WriteSpawnJobInbox(", rest, StringComparison.Ordinal);
+
+            string report = MethodBody(src, "private void ReportUndeliveredSpawnJob(");
+            Assert.Matches(new Regex(@"WriteSpawnJobInbox\([^;]*""spawn_failed""", RegexOptions.Singleline), report);
+        }
+
+        /// <summary>
         /// ⚠️ CROSS-FILE, and the compiler checks none of it. The typing queue lives in
         /// <c>Terminal/terminal.html</c>; the C# side cannot observe it. Two concurrent typeInput
         /// payloads used to interleave their characters into one composer and submit two garbled
@@ -183,6 +207,14 @@ namespace MultiTerminal.Tests
             Assert.True(open >= 0, "No opening brace after QueueInitialPromptDelivery's signature.");
 
             return BraceBody(src, open);
+        }
+
+        /// <summary>The body of the method whose signature starts with <paramref name="signature"/>.</summary>
+        private static string MethodBody(string src, string signature)
+        {
+            int start = src.IndexOf(signature, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"'{signature}' not found in MainForm.cs.");
+            return BraceBody(src, src.IndexOf('{', start));
         }
 
         /// <summary>The text from the brace at <paramref name="open"/> to its matching close, inclusive.</summary>
