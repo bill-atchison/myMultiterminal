@@ -2967,8 +2967,15 @@ namespace MultiTerminal
         /// </summary>
         private void OnSpawnJobCollected(object sender, PendingSpawnJob entry)
         {
+            // Raised on the collecting REST thread, before get_my_spawn_job gets its answer. Everything
+            // here, the lock included, runs in the background so that answer never waits on the give-up
+            // report's inbox writes (ticket 83787aab, pipeline Runs 2-3: Codex).
             double seconds = ((entry.CollectedUtc ?? DateTime.UtcNow) - entry.CreatedUtc).TotalSeconds;
+            _ = Task.Run(() => HandleSpawnJobCollected(entry, seconds));
+        }
 
+        private void HandleSpawnJobCollected(PendingSpawnJob entry, double seconds)
+        {
             // The give-up report holds this lock while it claims and writes (ticket 83787aab). The job is
             // already marked collected, so once this lock is held the report either finished (the flag
             // is set and its recipients are recorded) or will now find the job collected and not run.
@@ -2988,12 +2995,14 @@ namespace MultiTerminal
                 // Correct the report where it was read. A helper held at Claude Code's folder-trust prompt
                 // collects after the 120 s report; a spawner that trusts the report and re-sends the job
                 // gets it done twice. Recipients are the report's, not today's rule. The report is already
-                // written (the lock above), so this follows it; it runs off the collecting REST thread so
-                // the helper's get_my_spawn_job does not wait on inbox writes (pipeline Run 2, Codex).
-                string agentName = entry.AgentName, spawnerName = entry.SpawnerName;
-                string summary = $"Helper {agentName} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
-                    + "The earlier spawn_failed notice about it is wrong: do not send the job again.";
-                _ = Task.Run(() => WriteSpawnJobInbox(spawnerName, agentName, "spawn_job_collected_late", summary, reached));
+                // written (the lock above), so this follows it.
+                WriteSpawnJobInbox(
+                    entry.SpawnerName,
+                    entry.AgentName,
+                    "spawn_job_collected_late",
+                    $"Helper {entry.AgentName} DID collect its job ({entry.JobLength} chars), {seconds:F0}s after the spawn. "
+                    + "The earlier spawn_failed notice about it is wrong: do not send the job again.",
+                    reached);
                 return;
             }
 

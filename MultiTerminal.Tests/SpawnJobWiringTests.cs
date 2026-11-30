@@ -131,17 +131,21 @@ namespace MultiTerminal.Tests
         public void A_late_collection_corrects_the_spawn_failed_report_and_an_on_time_one_does_not()
         {
             string src = ReadMainFormStripped();
-            string body = MethodBody(src, "private void OnSpawnJobCollected(");
+
+            // The collecting REST thread only schedules the work; the lock and the writes run off it.
+            Assert.Matches(new Regex(@"Task\.Run\(\(\)\s*=>\s*HandleSpawnJobCollected\(entry,\s*seconds\)\)"), MethodBody(src, "private void OnSpawnJobCollected("));
+
+            string body = MethodBody(src, "private void HandleSpawnJobCollected(");
 
             // The LAST "if (late)": the first is inside the lock and only picks up the recipients.
             int branch = body.LastIndexOf("if (late)", StringComparison.Ordinal);
-            Assert.True(branch >= 0, "OnSpawnJobCollected no longer has its late branch.");
+            Assert.True(branch >= 0, "HandleSpawnJobCollected no longer has its late branch.");
             int open = body.IndexOf('{', branch);
             string lateBranch = BraceBody(body, open);
             string rest = body[(open + lateBranch.Length)..];
 
-            // The correction runs off the collecting thread, to the recipients the report recorded.
-            Assert.Matches(new Regex(@"Task\.Run\(\(\)\s*=>\s*WriteSpawnJobInbox\([^;]*""spawn_job_collected_late""[^;]*,\s*reached\)\)", RegexOptions.Singleline), lateBranch);
+            // The correction goes to the recipients the report recorded.
+            Assert.Matches(new Regex(@"WriteSpawnJobInbox\([^;]*""spawn_job_collected_late""[^;]*,\s*reached\);", RegexOptions.Singleline), lateBranch);
             Assert.DoesNotContain("WriteSpawnJobInbox(", rest, StringComparison.Ordinal);
 
             string report = MethodBody(src, "private void ReportUndeliveredSpawnJob(");
@@ -162,7 +166,7 @@ namespace MultiTerminal.Tests
             Assert.Matches(new Regex(@"lock\s*\(\s*entry\s*\)\s*\{\s*if\s*\(\s*!jobs\.TryClaimGiveUpReport\(docId\)\s*\)\s*return;\s*ReportUndeliveredSpawnJob\([^;]*docId\);\s*\}", RegexOptions.Singleline), DeliveryMethodBody());
             Assert.Matches(
                 new Regex(@"lock\s*\(\s*entry\s*\)\s*\{\s*late\s*=\s*entry\.GiveUpReported;\s*if\s*\(\s*late\s*\)\s*_spawnFailedRecipients\.TryRemove\(entry\.DocId,\s*out reached\);\s*\}"),
-                MethodBody(src, "private void OnSpawnJobCollected("));
+                MethodBody(src, "private void HandleSpawnJobCollected("));
         }
 
         /// <summary>
