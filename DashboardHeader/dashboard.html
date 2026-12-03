@@ -170,24 +170,6 @@
     min-width: 0;
   }
 
-  /* The project name and branch keep their width, so only the task title (which ellipsizes) absorbs
-     a narrow bar. When this box was allowed to shrink, its nowrap text was not clipped and painted
-     over the start of the task title (GH #70). Each part has its own cap and ellipsis instead, with
-     the full text in a tooltip. */
-  .project-info { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
-  .project-name {
-    font-weight: 600; font-size: 14px; color: var(--text); white-space: nowrap;
-    max-width: 220px; overflow: hidden; text-overflow: ellipsis;
-  }
-  .git-branch {
-    display: flex; align-items: center; gap: 5px;
-    font-size: 12px; color: var(--mauve);
-    background: rgba(203,166,247,0.1); padding: 3px 10px; border-radius: 12px; white-space: nowrap;
-    max-width: 240px; overflow: hidden;
-  }
-  #branchName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  body.light .git-branch { background: rgba(136,57,239,0.1); }
-
   .task-info { display: flex; align-items: center; gap: 10px; min-width: 0; flex-shrink: 1; }
   .task-title { font-size: 13px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
   .task-progress { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--green); white-space: nowrap; }
@@ -262,16 +244,6 @@
 
   <!-- Dashboard zone -->
   <div class="dashboard-zone">
-    <div class="project-info">
-      <span class="project-name" id="projectName">—</span>
-      <div class="git-branch" id="gitBranch">
-        <span>&#9741;</span>
-        <span id="branchName">—</span>
-      </div>
-    </div>
-
-    <div class="divider"></div>
-
     <div class="task-info" id="taskSection">
       <span class="task-title" id="taskTitle">&#128203; No active task</span>
       <div class="task-progress" id="taskProgress" style="display:none">
@@ -303,7 +275,7 @@
   }
 
   // ============ Narrow window ============
-  // Labels go first when the right-hand project/task info would be squeezed below a readable
+  // Labels go first when the right-hand task info would be squeezed below a readable
   // width; measured rather than a fixed breakpoint, so it holds at any zoom level.
   const MIN_INFO_WIDTH = 260;
   function fitActions() {
@@ -330,9 +302,7 @@
       }
 
       // JSON messages
-      if (msg.type === 'project') {
-        updateProject(msg);
-      } else if (msg.type === 'task') {
+      if (msg.type === 'task') {
         updateTask(msg);
       } else if (msg.type === 'inbox_count') {
         updateInboxBadge(msg.count);
@@ -345,15 +315,6 @@
   }
 
   // ============ Update Functions ============
-  function updateProject(data) {
-    const nameEl = document.getElementById('projectName');
-    nameEl.textContent = data.name || '—';
-    nameEl.title = data.name || '';
-    const branchEl = document.getElementById('branchName');
-    branchEl.textContent = data.branch || '—';
-    branchEl.title = data.branch || '';
-  }
-
   function updateTask(data) {
     const titleEl = document.getElementById('taskTitle');
     const progressEl = document.getElementById('taskProgress');

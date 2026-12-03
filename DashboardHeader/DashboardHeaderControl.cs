@@ -562,13 +562,6 @@ namespace MultiTerminal.DashboardHeader
                 _webView.ZoomFactor = zoom;
         }
 
-        public void UpdateProjectInfo(string projectName, string branch)
-        {
-            var name = EscapeJson(projectName ?? "—");
-            var br = EscapeJson(branch ?? "—");
-            PostJsonMessage($"{{\"type\":\"project\",\"name\":\"{name}\",\"branch\":\"{br}\"}}");
-        }
-
         public void UpdateActiveTask(string title, int done, int total)
         {
             var t = EscapeJson(title ?? "");

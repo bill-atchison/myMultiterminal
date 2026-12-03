@@ -4033,45 +4033,6 @@ namespace MultiTerminal
             return (items, _currentProject?.Id);
         }
 
-        private void RefreshDashboardProjectInfo()
-        {
-            if (_dashboardHeader == null) return;
-
-            var projectName = _currentProject?.Name ?? "MultiTerminal";
-            var branch = "—";
-
-            try
-            {
-                // Get git branch from the working directory
-                var workingDir = _currentProject?.SourcePath ?? _currentProject?.Path
-                    ?? AppDomain.CurrentDomain.BaseDirectory;
-
-                if (System.IO.Directory.Exists(workingDir))
-                {
-                    var psi = new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = "git",
-                        Arguments = "branch --show-current",
-                        WorkingDirectory = workingDir,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using var proc = System.Diagnostics.Process.Start(psi);
-                    if (proc != null)
-                    {
-                        branch = proc.StandardOutput.ReadToEnd().Trim();
-                        proc.WaitForExit(2000);
-                        if (string.IsNullOrEmpty(branch)) branch = "—";
-                    }
-                }
-            }
-            catch { /* git not available — leave as "—" */ }
-
-            _dashboardHeader.UpdateProjectInfo(projectName, branch);
-        }
-
         // Legacy toolbar — kept for reference during transition
         private void InitializeToolbar()
         {
@@ -5034,10 +4995,7 @@ namespace MultiTerminal
 
             ProjectSettings.ProjectSettingsForm.CloseForDeletedProject(projectId);
             if (_currentProject?.Id == projectId)
-            {
                 _currentProject = null;
-                RefreshDashboardProjectInfo();
-            }
             foreach (var doc in _dockPanel.Documents.OfType<TerminalDocument>().ToList())
                 doc.RefreshStartScreenProjects();
             return true;
@@ -5211,10 +5169,7 @@ namespace MultiTerminal
         private void RefreshAfterProjectSettingsSaved(string projectId)
         {
             if (_currentProject?.Id == projectId)
-            {
                 _currentProject = _sharedProjectDatabase?.GetRichProject(projectId) ?? _currentProject;
-                RefreshDashboardProjectInfo();
-            }
             foreach (var doc in _dockPanel.Documents.OfType<TerminalDocument>().ToList())
             {
                 doc.RefreshStartScreenProjects();
@@ -8086,7 +8041,6 @@ namespace MultiTerminal
                     {
                         // Update current project
                         _currentProject = project;
-                        RefreshDashboardProjectInfo();
                     }
                 }
                 else
@@ -8094,7 +8048,6 @@ namespace MultiTerminal
                     // Not a project directory - clear the current project
                     _currentProject = null;
                     RefreshCurrentProject();
-                    RefreshDashboardProjectInfo();
                 }
 
                 // Index sessions for this project directory in the background
@@ -9965,9 +9918,6 @@ namespace MultiTerminal
             _debugLogService?.Trace("RestoreSession", "Invoking LoadingComplete event...");
             LoadingComplete?.Invoke(this, EventArgs.Empty);
             _debugLogService?.Trace("RestoreSession", "LoadingComplete event invoked");
-
-            // Refresh dashboard with project info now that session is restored
-            RefreshDashboardProjectInfo();
 
             // Index sessions for vector search (session sync is handled by
             // SessionLineageService in InitializeMcpServerAndChatPanel — the old
