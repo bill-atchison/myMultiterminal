@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="User guide to the Agents and Prompts sections of MultiTerminal's project settings: assigning project agents, listing specialist agents, and storing project prompts.">
+  <title>Project Agents &amp; Prompts - MultiTerminal Documentation</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Hamburger (mobile) -->
+  <button class="hamburger" aria-label="Toggle navigation" onclick="toggleSidebar()">&#9776;</button>
+  <!-- Sidebar overlay (mobile) -->
+  <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+  <div class="page-wrapper">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <div class="logo">
+          <span class="logo-icon">MT</span>
+          <span class="logo-text">MultiTerminal</span>
+        </div>
+        <span class="version">Documentation</span>
+      </div>
+        <div class="doc-search">
+          <input type="search" id="mt-search" class="doc-search-input" placeholder="Search docs…  ( / )" autocomplete="off" spellcheck="false" aria-label="Search documentation">
+          <div id="mt-search-results" class="doc-search-results" hidden></div>
+        </div>
+            <nav class="sidebar-nav">
+        <div class="nav-section-title">Getting Started</div>
+        <a href="getting-started.html" class="nav-link">Getting Started</a>
+        <a href="kanban-workflow.html" class="nav-link">Kanban Workflow</a>
+        <a href="mcp-guide.html" class="nav-link">MCP Guide</a>
+
+        <div class="nav-section-title">Features</div>
+        <a href="features.html" class="nav-link">Features</a>
+        <a href="worktrees.html" class="nav-link">Git Worktrees</a>
+        <a href="claude-profiles.html" class="nav-link">Claude Profiles</a>
+        <a href="project-agents-prompts.html" class="nav-link active">Project Agents &amp; Prompts</a>
+        <a href="multi-connect.html" class="nav-link">Multi-Connect (Phone)</a>
+        <a href="presence.html" class="nav-link">Presence Sensors</a>
+        <a href="code-graph.html" class="nav-link">Code Graph</a>
+
+        <div class="nav-section-title">Reference</div>
+        <a href="api-reference.html" class="nav-link">REST API</a>
+        <a href="mcp-tools.html" class="nav-link">MCP Tools</a>
+        <a href="knowledge-sessions.html" class="nav-link">Knowledge &amp; Sessions</a>
+        <a href="branch-outcomes-wiki.html" class="nav-link">Branch Outcomes &amp; Wiki</a>
+
+        <div class="nav-section-title">Technical</div>
+        <a href="architecture.html" class="nav-link">Architecture</a>
+        <a href="mcp-architecture.html" class="nav-link">MCP Architecture</a>
+        <a href="distribution.html" class="nav-link">Distribution</a>
+        <a href="deployment.html" class="nav-link">Deployment</a>
+
+        <div class="nav-section-title">Extending</div>
+        <a href="skills.html" class="nav-link">Skills &amp; Commands</a>
+        <a href="hooks.html" class="nav-link">Hooks</a>
+        <a href="channels.html" class="nav-link">Channels (Messaging)</a>
+        <a href="plugin.html" class="nav-link">Plugin &amp; Distribution</a>
+
+        <div class="nav-section-title">Help</div>
+        <a href="troubleshooting.html" class="nav-link">Troubleshooting / FAQ</a>
+        <a href="api-examples.html" class="nav-link">API Examples</a>
+
+        <div class="nav-section-title"></div>
+        <a href="index.html" class="nav-link">&larr; Home</a>
+      </nav>
+    </aside>
+
+    <main class="main-content">
+      <div class="content-container">
+        <button class="theme-toggle" onclick="toggleTheme()" title="Toggle theme">&#127763;</button>
+
+        <h1>Project Agents &amp; Prompts</h1>
+        <p class="lead">A project's settings hold three lists about who works on it and what they are told: <strong>project agents</strong>, <strong>specialist agents</strong> and <strong>prompts</strong>. This guide covers how to fill each one in, what MultiTerminal does with it, and what it does not do.</p>
+
+        <div class="card">
+          <h3>On This Page</h3>
+          <ol>
+            <li><a href="#open">Opening project settings</a></li>
+            <li><a href="#agents">Project agents</a></li>
+            <li><a href="#using-agents">Working with a project's agents</a></li>
+            <li><a href="#specialists">Specialist agents</a></li>
+            <li><a href="#prompts">Prompts</a></li>
+            <li><a href="#tools">Editing the lists from an agent</a></li>
+            <li><a href="#summary">What takes effect, at a glance</a></li>
+          </ol>
+        </div>
+
+        <h2 id="open">Opening project settings</h2>
+        <p>Click the gear in one of three places: on a terminal's status bar (next to Home), on a project's card on Home, or on a project's row in Browse All. The status bar gear is disabled when the terminal belongs to no registered project.</p>
+        <p>The window has a rail of sections on the left. <strong>Agents</strong> holds the project agents and the specialist agents; <strong>Prompts</strong> holds the prompts. The number beside each section name is how many rows it has.</p>
+        <p>All three lists are edited the same way:</p>
+        <ul>
+          <li>Click the <strong>Add</strong> button under a list to add a row, and <strong>&#10005;</strong> at the end of a row to remove it.</li>
+          <li>Nothing is stored until you click <strong>Save</strong>. Closing with unsaved changes asks first.</li>
+          <li>A row whose name is left blank is dropped on save. The same name twice in one list is refused, with a message naming it.</li>
+        </ul>
+
+        <h2 id="agents">Project agents</h2>
+        <p>Project agents are the named agents that belong to the project: its roster.</p>
+        <table>
+          <thead><tr><th>Column</th><th>What to enter</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Name</strong></td><td>The agent's MultiTerminal name, for example <code>Alice</code>. The box suggests the names of your team member profiles, but any name is accepted.</td></tr>
+            <tr><td><strong>Role</strong></td><td>Free text describing what the agent does on this project, for example <code>backend</code> or <code>reviewer</code>.</td></tr>
+            <tr><td><strong>Extra Claude flags</strong></td><td>Optional Claude Code command-line flags for this agent's terminals only, for example <code>--plugin-dir "C:\folder"</code>. Quote a value that contains spaces in double quotes.</td></tr>
+          </tbody>
+        </table>
+
+        <h3>What assigning an agent does</h3>
+        <ul>
+          <li><strong>The name is reserved for your team.</strong> When MultiTerminal has to make up a name for a terminal (a project with no team lead, or a plain Claude launch), it never picks a name that is any project's team lead or project agent, even while that agent is offline.</li>
+          <li><strong>Every terminal of the project is told who is on the team.</strong> When a Claude Code session starts in the project, its startup context includes a <em>Team Agents</em> list with each agent's name and role.</li>
+          <li><strong>The agent's extra flags are added to its launches.</strong> When a terminal starts under that name in this project, its flags are added after the project's own <strong>Extra Claude flags</strong> (Launch section). A name MultiTerminal numbered because the original was taken (<code>Vella-2</code>) uses the row for <code>Vella</code> when there is no row for <code>Vella-2</code>.</li>
+          <li><strong>Agents can read the roster.</strong> The <code>get_project</code> tool lists the project's agents and roles.</li>
+        </ul>
+
+        <h3>What it does not do</h3>
+        <ul>
+          <li>It does not start a terminal. Adding an agent only records that the agent belongs to the project.</li>
+          <li>It does not choose a model. Models come from <strong>Model</strong> and <strong>Helper model</strong> in the Launch section, and from MultiTerminal's Settings.</li>
+          <li>It does not make the agent the team lead. The lead is chosen with <strong>Team lead</strong> in the Launch section; launching the project starts a terminal under the lead's name.</li>
+        </ul>
+
+        <div class="card">
+          <h3>Rules for extra flags</h3>
+          <ul>
+            <li>They apply the next time a terminal starts. Terminals already running keep what they started with.</li>
+            <li>Flags MultiTerminal sets itself (<code>--resume</code>, <code>--model</code>, <code>--mcp-config</code>, <code>--settings</code> and the like) are refused when you save.</li>
+            <li>Extra flags can be set only in this window, not through an agent tool.</li>
+          </ul>
+        </div>
+
+        <h2 id="using-agents">Working with a project's agents</h2>
+        <ol>
+          <li><strong>Set the team lead</strong> in the Launch section, and add the other agents under Agents.</li>
+          <li><strong>Launch the project.</strong> The first terminal runs as the team lead. In a project terminal the lead acts as the project's Project Manager: it sizes each piece of work and decides whether it needs helpers.</li>
+          <li><strong>Start another agent yourself</strong> by right-clicking in a terminal and choosing <strong>Launch as&hellip;</strong>, which restarts that terminal under the name you pick.</li>
+          <li><strong>Or let the lead bring in help.</strong> The lead can open helper terminals with the <code>spawn_helper</code> tool. A helper whose name matches a project agent gets that agent's extra flags.</li>
+        </ol>
+        <p>Each agent has one inbox, one profile and one active task per name, so keep names unique across the people and agents you work with.</p>
+
+        <h2 id="specialists">Specialist agents</h2>
+        <p>Specialist agents are Claude Code subagents with one narrow job: the verifier, devil's advocate, test designer, security auditor, debugger, code reviewer and so on. The list in project settings records which of them the project uses.</p>
+        <table>
+          <thead><tr><th>Column</th><th>What to enter</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Agent</strong></td><td>The specialist's name, for example <code>verifier</code>. The box suggests every agent file (<code>*.md</code>) found in the <code>agents</code> folder of the project's Claude profile and in the project's own <code>.claude\agents</code> folder.</td></tr>
+            <tr><td><strong>On</strong></td><td>Whether the project lists the specialist as enabled.</td></tr>
+            <tr><td><strong>Custom prompt</strong></td><td>Optional text stored with the specialist for this project.</td></tr>
+          </tbody>
+        </table>
+
+        <h3>What the list does today</h3>
+        <ul>
+          <li>Each session that starts in the project sees a <em>Specialist Agents</em> list in its startup context. Every row is listed, whether <strong>On</strong> is ticked or not.</li>
+          <li><code>get_project</code> shows each specialist with its On or Off state.</li>
+          <li>The <code>/new-project</code> wizard fills the list in for a new project from the agent files it finds.</li>
+        </ul>
+
+        <div class="card">
+          <h3>The list is a record, not a switch</h3>
+          <p>Nothing in MultiTerminal acts on <strong>On</strong> or <strong>Custom prompt</strong> yet:</p>
+          <ul>
+            <li>Unticking <strong>On</strong>, or removing a row, does not stop the specialist from running. Whether a subagent can be used depends on its agent file being present, not on this list.</li>
+            <li><strong>Custom prompt</strong> is saved and returned with the project's data, but it is not passed to the specialist when it runs.</li>
+          </ul>
+          <p>To change how a specialist behaves, edit its agent file. To keep one out of a project, tell the lead in the project's <code>CLAUDE.md</code>.</p>
+        </div>
+
+        <h3>How specialists actually get used</h3>
+        <ul>
+          <li><strong>The Project Manager</strong> calls them at set points, depending on the size of the work: the test designer when the checklist is written, the devil's advocate after planning on large work, the verifier before review, the debugger when testing fails.</li>
+          <li><strong><code>/pipeline</code></strong> runs the review gates: verifier first, then code reviewer, security auditor and debugger.</li>
+          <li><strong>You</strong> can ask any agent to run one by name, for example "have the security auditor look at this change".</li>
+        </ul>
+
+        <h2 id="prompts">Prompts</h2>
+        <p>The Prompts section stores instructions with the project, in order.</p>
+        <table>
+          <thead><tr><th>Column</th><th>What to enter</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Type</strong></td><td>A label of your choice that says what kind of instruction this is. Common values are <code>system</code>, <code>user</code>, <code>context</code> and <code>workflow</code>, but any text is accepted and MultiTerminal treats them all the same.</td></tr>
+            <tr><td><strong>Text</strong></td><td>The instruction itself. Required: a prompt with no text is refused when you save.</td></tr>
+            <tr><td><strong>Order</strong></td><td>A number. Prompts are listed lowest first.</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Where prompts go</h3>
+        <ul>
+          <li>They are stored in MultiTerminal's database with the project.</li>
+          <li><code>get_project</code> lists each prompt as its type and the first 80 characters of its text.</li>
+          <li>The project's full data (<code>GET /api/projects/{id}/context</code>) returns every prompt in full.</li>
+        </ul>
+
+        <div class="card">
+          <h3>Prompts are not sent to agents automatically</h3>
+          <p>A session starting in the project is not shown its prompts, and no launch adds them to Claude's instructions. An agent sees a prompt only when it looks the project up.</p>
+          <ul>
+            <li>For an instruction every session must follow, put it in the project's <code>CLAUDE.md</code>, which Claude Code loads at every start.</li>
+            <li>Use Prompts for text you want kept with the project and fetched on request: a release checklist, a standard briefing for helpers, wording you reuse. Then tell an agent "read the project's workflow prompt and follow it".</li>
+          </ul>
+        </div>
+
+        <h2 id="tools">Editing the lists from an agent</h2>
+        <p>An agent can change the same lists with MCP tools. Project ids come from <code>list_projects</code>.</p>
+        <table>
+          <thead><tr><th>To</th><th>Tool</th><th>Fields</th></tr></thead>
+          <tbody>
+            <tr><td>Add or update a project agent</td><td><code>add_project_agent</code></td><td><code>projectId</code>, <code>agentName</code>, <code>role</code></td></tr>
+            <tr><td>Remove a project agent</td><td><code>remove_project_agent</code></td><td><code>projectId</code>, <code>agentName</code></td></tr>
+            <tr><td>Add a specialist</td><td><code>add_project_association</code> with <code>type: "specialist"</code></td><td><code>agentType</code>, <code>isEnabled</code>, <code>customPrompt</code></td></tr>
+            <tr><td>Remove a specialist</td><td><code>remove_project_association</code> with <code>type: "specialist"</code></td><td><code>agentType</code></td></tr>
+            <tr><td>Add a prompt</td><td><code>add_project_association</code> with <code>type: "prompt"</code></td><td><code>promptType</code>, <code>promptText</code>, <code>displayOrder</code></td></tr>
+            <tr><td>Remove a prompt</td><td><code>remove_project_association</code> with <code>type: "prompt"</code></td><td><code>promptId</code> (from <code>get_project</code>)</td></tr>
+          </tbody>
+        </table>
+        <p>If an agent changes a list while the settings window is open and you have edited the same list, <strong>Save</strong> is refused so that neither change overwrites the other. Click <strong>Reload</strong> to show the stored settings, then make your edit again.</p>
+
+        <h2 id="summary">What takes effect, at a glance</h2>
+        <table>
+          <thead><tr><th>Setting</th><th>Effect</th><th>When</th></tr></thead>
+          <tbody>
+            <tr><td>Project agent: Name</td><td>Reserved from generated names; shown in the team list at session start</td><td>Next launch or session start</td></tr>
+            <tr><td>Project agent: Role</td><td>Shown beside the name in the team list</td><td>Next session start</td></tr>
+            <tr><td>Project agent: Extra Claude flags</td><td>Added to that agent's Claude command line</td><td>Next launch</td></tr>
+            <tr><td>Specialist: Agent</td><td>Shown in the specialist list at session start</td><td>Next session start</td></tr>
+            <tr><td>Specialist: On</td><td>Shown by <code>get_project</code>; nothing else</td><td>&mdash;</td></tr>
+            <tr><td>Specialist: Custom prompt</td><td>Stored only</td><td>&mdash;</td></tr>
+            <tr><td>Prompt: Type, Text, Order</td><td>Stored; read by an agent that looks the project up</td><td>On request</td></tr>
+          </tbody>
+        </table>
+
+      </div>
+    </main>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const html = document.documentElement;
+      const current = html.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+      localStorage.setItem('theme', next);
+    }
+    (function() {
+      const saved = localStorage.getItem('theme');
+      if (saved) document.documentElement.setAttribute('data-theme', saved);
+    })();
+    function toggleSidebar() {
+      document.querySelector('.sidebar').classList.toggle('open');
+      document.querySelector('.sidebar-overlay').classList.toggle('visible');
+    }
+  </script>
+  <script src="search-index.js"></script>
+  <script src="search.js"></script>
+</body>
+</html>
